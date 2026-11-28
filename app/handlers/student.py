@@ -45,6 +45,12 @@ def natural_topic_key(topic):
         for part in parts
     )
 
+async def _no_user(c) -> bool:
+    """Bazada yo'q foydalanuvchi (ro'yxatdan o'tmagan yoki o'chirilgan) tugma bossa, xato o'rniga tushuntiradi."""
+    await c.answer("Siz hali ro'yxatdan o'tmagansiz yoki ma'lumotingiz topilmadi. /start bosing.", show_alert=True)
+    return True
+
+
 async def edit_or_answer(message, *args, **kwargs):
     if message.photo:
         await message.delete()
@@ -413,6 +419,8 @@ async def answer(c, state):
 
         async with SessionLocal() as s:
             u = await s.scalar(select(User).where(User.telegram_id == c.from_user.id))
+            if u is None:
+                return await _no_user(c)
             old_errors = (
                 await s.scalars(
                     select(AnswerLog)
@@ -627,6 +635,8 @@ async def errors_page(c, state):
 
     async with SessionLocal() as s:
         u = await s.scalar(select(User).where(User.telegram_id == c.from_user.id))
+        if u is None:
+            return await _no_user(c)
         logs = (
             await s.execute(
                 select(
@@ -868,6 +878,8 @@ async def error_question(c, state):
 async def profile(c):
     async with SessionLocal() as s:
         u = await s.scalar(select(User).where(User.telegram_id == c.from_user.id))
+        if u is None:
+            return await _no_user(c)
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📋 Testlar tarixi", callback_data="history")],
@@ -891,6 +903,8 @@ async def profile(c):
 async def history(c):
     async with SessionLocal() as s:
         u = await s.scalar(select(User).where(User.telegram_id == c.from_user.id))
+        if u is None:
+            return await _no_user(c)
         attempts = (
             await s.scalars(
                 select(TestAttempt)
@@ -945,6 +959,8 @@ async def attempt_detail(c):
 
     async with SessionLocal() as s:
         u = await s.scalar(select(User).where(User.telegram_id == c.from_user.id))
+        if u is None:
+            return await _no_user(c)
         attempt = await s.get(TestAttempt, attempt_id)
 
         if not attempt or attempt.user_id != u.id:
@@ -1040,6 +1056,8 @@ async def attempt_detail(c):
 async def stats(c):
     async with SessionLocal() as s: 
         u = await s.scalar(select(User).where(User.telegram_id == c.from_user.id))
+        if u is None:
+            return await _no_user(c)
     pct = u.correct_answers / u.total_questions * 100 if u.total_questions else 0
     await edit_or_answer(c.message, f'📊 <b>Statistika</b>\n\n📝 Savollar: {u.total_questions}\n✅ To‘g‘ri: {u.correct_answers}\n❌ Xato: {u.total_questions-u.correct_answers}\n📈 Aniqlik: {pct_1(u.correct_answers, u.total_questions):.1f}%\n⭐ Ball: {u.total_score}', reply_markup=_back('prof'))
     await c.answer()
