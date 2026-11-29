@@ -34,6 +34,7 @@ from ..services.mastery import (
     subject_stat,
     weakest_topic,
 )
+from ..tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -102,7 +103,7 @@ def subject_text(stat) -> str:
 
     lines.append("")
 
-    topics = sorted(stat.topics, key=lambda t: _natural_key(t.name))
+    topics = sorted(stat.topics, key=tkey)
 
     for topic in topics[:TOPIC_LIMIT]:
         lines.append(topic_line(topic))
@@ -213,7 +214,7 @@ async def knowledge_map_menu(c: CallbackQuery):
         await c.answer("Fanlar topilmadi.", show_alert=True)
         return
 
-    subjects.sort(key=lambda s: _natural_key(s.name))
+    subjects.sort(key=skey)
 
     rows = []
 

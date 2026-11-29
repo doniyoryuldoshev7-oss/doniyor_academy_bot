@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 
 from .db import SessionLocal
 from .models import Question, SmartReview, Subject, User
+from .tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ async def api_k_subjects(request):
             answered, correct = await overall_accuracy(s, request["user_id"], sub.id)
             out.append({"id": sub.id, "name": sub.name, "answered": answered,
                         "pct": percent(correct / answered) if answered else None})
-    out.sort(key=lambda x: _natural(x["name"]))
+    out.sort(key=skey)
     return web.json_response({"subjects": out})
 
 
@@ -68,7 +69,7 @@ async def api_k_subject(request):
         st = await subject_stat(s, request["user_id"], int(request.match_info["id"]))
     if st is None:
         return _err("Fan topilmadi.", 404)
-    topics = sorted(st.topics, key=lambda t: _natural(t.name))
+    topics = sorted(st.topics, key=tkey)
     weak = weakest_topic(st)
     return web.json_response({
         "name": st.name,

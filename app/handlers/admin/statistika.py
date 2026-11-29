@@ -31,6 +31,7 @@ from ..start import registration_complete
 from ...models import QuestionEditorGrant
 from ...role_management import RoleOperationRejected, RolePermissionDenied, set_question_editor_role
 from ._common import admin_menu, cancel_kb, is_admin
+from ...tartib import skey, tkey
 
 router = Router()
 
@@ -352,7 +353,7 @@ async def delete_subject_menu(c: CallbackQuery):
         return
 
     async with SessionLocal() as s:
-        subjects = (await s.scalars(select(Subject).order_by(Subject.name))).all()
+        subjects = sorted((await s.scalars(select(Subject))).all(), key=skey)
 
     if not subjects:
         await c.answer("Hali fanlar yo'q.", show_alert=True)

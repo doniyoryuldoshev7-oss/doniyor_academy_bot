@@ -34,6 +34,8 @@ router = Router()
 
 
 def bulk_topic_kb(topics):
+    from ...tartib import tkey
+    topics = sorted(topics, key=tkey)
     rows = [
         [
             InlineKeyboardButton(

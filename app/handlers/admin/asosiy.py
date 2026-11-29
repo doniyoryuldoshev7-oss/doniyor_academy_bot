@@ -29,6 +29,7 @@ from ..start import registration_complete
 from ...models import QuestionEditorGrant
 from ...role_management import RoleOperationRejected, RolePermissionDenied, set_question_editor_role
 from ._common import admin_menu, cancel_kb, is_admin, show_admin, subject_kb
+from ...tartib import skey, tkey
 
 router = Router()
 
@@ -125,7 +126,7 @@ async def add_topic_start(c: CallbackQuery, state: FSMContext):
     if not is_admin(c.from_user.id):
         return
     async with SessionLocal() as s:
-        subjects = (await s.scalars(select(Subject).order_by(Subject.name))).all()
+        subjects = sorted((await s.scalars(select(Subject))).all(), key=skey)
     if not subjects:
         await c.answer("Avval fan qo'shing.", show_alert=True)
         return

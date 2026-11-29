@@ -47,6 +47,7 @@ from ..services.imtihon import (
 from ..services.oqituvchi import get_teacher, teacher_groups
 from ..services.student_report import fmt_datetime, to_local
 from .milliy_yigish import clear_keep
+from ..tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -199,6 +200,7 @@ async def _ask_subject(c: CallbackQuery, draft: dict):
                 select(Subject).where(Subject.is_active.is_(True)).order_by(Subject.name)
             )
         ).all()
+        subjects = sorted(subjects, key=skey)
 
     if not subjects:
         await show(c, "Hali birorta fan yo'q.", kb([[InlineKeyboardButton(text="⬅️ Orqaga", callback_data="exm:t")]]))
@@ -303,7 +305,7 @@ async def _ask_topic(c: CallbackQuery, state: FSMContext, draft: dict, page: int
         ).all()
         closed, opened = await bank_counts(session, draft["sid"], None)
 
-    topics = sorted(topics, key=lambda t: natural_key(t.name))
+    topics = sorted(topics, key=tkey)
     last = max(0, (len(topics) - 1) // TOPIC_PAGE)
     page = min(max(0, page), last)
     chunk = topics[page * TOPIC_PAGE:(page + 1) * TOPIC_PAGE]
@@ -1167,6 +1169,7 @@ async def cb_open_subject(c: CallbackQuery, state: FSMContext):
         subjects = (
             await session.scalars(select(Subject).where(Subject.is_active.is_(True)).order_by(Subject.name))
         ).all()
+        subjects = sorted(subjects, key=skey)
     rows = [
         [InlineKeyboardButton(text="📚 " + short(s.name, 40), callback_data=f"exm:oas:{s.id}:0")]
         for s in subjects[:40]
@@ -1183,7 +1186,7 @@ async def cb_open_topic(c: CallbackQuery):
     _, _, sid_s, page_s = c.data.split(":")
     async with SessionLocal() as session:
         topics = (await session.scalars(select(Topic).where(Topic.subject_id == int(sid_s)))).all()
-    topics = sorted(topics, key=lambda t: natural_key(t.name))
+    topics = sorted(topics, key=tkey)
     if not topics:
         await c.answer("Bu fanda mavzu yo'q.", show_alert=True)
         return

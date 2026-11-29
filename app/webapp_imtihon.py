@@ -16,6 +16,7 @@ from sqlalchemy import select
 from .db import SessionLocal
 from .numfmt import round_half_up
 from .tg_retry import send_message as _tg_send
+from .tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -249,7 +250,7 @@ async def api_ex_subjects(request):
 
     async with SessionLocal() as s:
         subs = list(await s.scalars(select(Subject).where(Subject.is_active.is_(True))))
-    subs.sort(key=lambda x: natural_key(x.name))
+    subs.sort(key=skey)
     return web.json_response({"items": [{"id": x.id, "name": x.name} for x in subs[:40]]})
 
 
@@ -267,7 +268,7 @@ async def api_ex_topics(request):
             return _err("Fan topilmadi.", 404)
         topics = list(await s.scalars(select(Topic).where(Topic.subject_id == sid)))
         closed, opened = await bank_counts(s, sid, None)
-    topics.sort(key=lambda t: natural_key(t.name))
+    topics.sort(key=tkey)
     return web.json_response({"subject": sub.name, "closed": closed, "open": opened,
                               "items": [{"id": t.id, "name": t.name} for t in topics]})
 

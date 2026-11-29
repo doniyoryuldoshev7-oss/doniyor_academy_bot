@@ -45,6 +45,7 @@ from ..services.savol_import import (
     undo_batch,
     _batch_counts,
 )
+from ..tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 router = Router()
@@ -114,7 +115,7 @@ async def cb_home(c: CallbackQuery, state: FSMContext):
     await state.clear()
     async with SessionLocal() as s:
         subjects = (await s.scalars(select(Subject).order_by(Subject.name))).all()
-    subjects = sorted(subjects, key=_natural)
+    subjects = sorted(subjects, key=skey)
     rows = [[B("📚 " + sub.name[:40], f"imq:s:{sub.id}")] for sub in subjects[:40]]
     rows.insert(0, [B("🤖 Avtomatik: darslik va mavzular fayldan aniqlanadi", "imq:auto")])
     rows.append([B("📜 Yuklashlarim (bekor qilish / tiklash)", "imq:hl")])
@@ -143,7 +144,7 @@ async def cb_subject(c: CallbackQuery, state: FSMContext):
     async with SessionLocal() as s:
         sub = await s.get(Subject, sid)
         topics = (await s.scalars(select(Topic).where(Topic.subject_id == sid).order_by(Topic.name))).all()
-        topics = sorted(topics, key=_natural)
+        topics = sorted(topics, key=tkey)
     if sub is None:
         await c.answer("Fan topilmadi.", show_alert=True)
         return

@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 
 from .db import SessionLocal
 from .tg_retry import send_message as _tg_send
+from .tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -161,7 +162,7 @@ async def api_at_subjects(request):
 
     async with SessionLocal() as s:
         subs = list(await s.scalars(select(Subject).where(Subject.is_active.is_(True))))
-    subs.sort(key=lambda x: natural_key(x.name))
+    subs.sort(key=skey)
     return web.json_response({"items": [{"id": x.id, "name": x.name} for x in subs]})
 
 
@@ -176,7 +177,7 @@ async def api_at_topics(request):
             select(Question.topic_id, func.count(Question.id))
             .where(Question.topic_id.in_([t.id for t in topics]), Question.is_active.is_(True))
             .group_by(Question.topic_id))).all())
-    topics = sorted((t for t in topics if counts.get(t.id)), key=lambda t: natural_key(t.name))
+    topics = sorted((t for t in topics if counts.get(t.id)), key=tkey)
     return web.json_response({"items": [{"id": t.id, "name": t.name, "count": int(counts[t.id])} for t in topics]})
 
 

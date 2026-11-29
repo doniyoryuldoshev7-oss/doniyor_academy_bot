@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 
 from .db import SessionLocal
 from .models import Question, Subject, Topic
+from .tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ async def api_x_subjects(request):
         qcount = {r[0]: int(r[1]) for r in await s.execute(
             select(Topic.subject_id, func.count(Question.id)).join(Question, Question.topic_id == Topic.id)
             .where(Question.is_active.is_(True)).group_by(Topic.subject_id))}
-    subs.sort(key=lambda x: _natural(x.name))
+    subs.sort(key=skey)
     return web.json_response({"subjects": [{"id": x.id, "name": x.name, "questions": qcount.get(x.id, 0)} for x in subs]})
 
 
@@ -106,7 +107,7 @@ async def api_x_subject(request):
         tops = list((await s.scalars(select(Topic).where(Topic.subject_id == sid))).all())
         qcount = {r[0]: int(r[1]) for r in await s.execute(
             select(Question.topic_id, func.count(Question.id)).where(Question.is_active.is_(True)).group_by(Question.topic_id))}
-    tops.sort(key=lambda t: _natural(t.name))
+    tops.sort(key=tkey)
     rows = [{"id": t.id, "name": t.name, "questions": qcount.get(t.id, 0)} for t in tops]
     return web.json_response({"id": sub.id, "name": sub.name, "topics": rows, "total": sum(r["questions"] for r in rows)})
 
@@ -153,7 +154,7 @@ async def api_x_word(request):
                 return _err("Fan topilmadi.", 404)
             subject_name, topic_name = sub.name, "Butun fan"
             tops = list((await s.scalars(select(Topic).where(Topic.subject_id == sub.id))).all())
-            tops.sort(key=lambda t: _natural(t.name))
+            tops.sort(key=tkey)
             sections = []
             for t in tops:
                 qs = await _active(s, t.id)

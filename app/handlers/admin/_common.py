@@ -225,6 +225,8 @@ def cancel_kb():
 
 
 def subject_kb(subjects, prefix="adm:qsub"):
+    from ...tartib import skey
+    subjects = sorted(subjects, key=skey)
     rows = [
         [InlineKeyboardButton(text=f"📚 {s.name}", callback_data=f"{prefix}:{s.id}")]
         for s in subjects
@@ -236,6 +238,8 @@ def subject_kb(subjects, prefix="adm:qsub"):
 
 
 def topic_kb(topics, prefix="adm:qtopic"):
+    from ...tartib import tkey
+    topics = sorted(topics, key=tkey)
     rows = [
         [InlineKeyboardButton(text=f"📖 {t.name}", callback_data=f"{prefix}:{t.id}")]
         for t in topics
