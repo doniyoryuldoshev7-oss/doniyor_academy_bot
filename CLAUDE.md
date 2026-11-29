@@ -23,6 +23,7 @@
 - Veb-ilova: `app/webapp*.py` (API) + `app/webui/*.js`. Yangi modul `webapp_oquvchi.py` dagi `MODULES` ro'yxatiga va `oquvchi.js` dagi yuklash ro'yxatiga qo'shiladi. Admin menyusi: `webui/admin.js`.
 - Veb-ilova o'quvchi ekranlarining tarjimasi: `webui/til.js` dagi `DICT` (uz/ru/en). Botning o'zi faqat o'zbekcha; tanlangan til savollar tiliga ta'sir qiladi (`qlang.py`, `qtrans.py`).
 - Baza migratsiyalari: `app/db.py` dagi `init_db()` (ALTER TABLE ... ). `royxat.py` o'z jadvalini (`reg_groups`) va `users.exam_goal` ustunini o'zi yaratadi.
+- Fan va mavzular tartibi hamma joyda bitta: `app/tartib.py` (`skey`, `tkey`): fanlar sinf bo'yicha (5…11), bir sinfda katalogdagidek O'zbekiston tarixi, keyin Jahon tarixi, sinfsizlari oxirida; mavzular darslikdagi raqam bo'yicha, raqamsizlari oxirida qo'shilgan tartibda. Yangi ro'yxat qo'shsangiz, shu kalitlar bilan saralang.
 - Fayllarda qator oxirlari aralash (CRLF va LF): tahrirlaganda faylning mavjud uslubini saqlang.
 
 ## Doimiy qoidalar

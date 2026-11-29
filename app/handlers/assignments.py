@@ -47,6 +47,7 @@ from ..services.assignments import (
     student_progress,
     target_users,
 )
+from ..tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -238,7 +239,7 @@ async def assign_subject(c: CallbackQuery):
         await c.answer("Fanlar yo'q.", show_alert=True)
         return
 
-    subjects.sort(key=lambda s: natural_key(s.name))
+    subjects.sort(key=skey)
 
     buttons = [
         [
@@ -299,7 +300,7 @@ async def assign_topic(c: CallbackQuery):
         await c.answer("Bu fanda savolli mavzu yo'q.", show_alert=True)
         return
 
-    topics.sort(key=lambda t: natural_key(t.name))
+    topics.sort(key=tkey)
 
     buttons = [
         [

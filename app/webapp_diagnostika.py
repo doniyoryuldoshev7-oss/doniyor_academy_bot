@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from .db import SessionLocal
 from .models import Question, Topic, User
+from .tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -88,7 +89,7 @@ async def api_d_setup(request):
     async with SessionLocal() as s:
         cap = await subject_capacity(s)
     subs = [{"id": k, "name": v["name"], "count": v["count"]} for k, v in cap.items()]
-    subs.sort(key=lambda x: _natural(x["name"]))
+    subs.sort(key=skey)
     return web.json_response({"subjects": subs, "step": STEP})
 
 
@@ -103,7 +104,7 @@ async def api_d_topics(request):
     topics = [t for t in topics if counts.get(t.id)]
     if not topics:
         return _err("Bu fanda savolli mavzu yo'q.")
-    topics.sort(key=lambda t: _natural(t.name))
+    topics.sort(key=tkey)
     return web.json_response({"topics": [{"id": t.id, "name": t.name, "count": counts[t.id]} for t in topics]})
 
 

@@ -14,6 +14,7 @@ from ..models import User, Subject, Topic, Question, TestAttempt, AnswerLog
 from ..services.smart_review_service import register_wrong_answer
 from ..keyboards import main_menu, back_menu
 from ..states import QuizState
+from ..tartib import skey, tkey
 
 router = Router()
 
@@ -245,7 +246,7 @@ async def subjects(c, state):
     await state.clear()
     async with SessionLocal() as s: 
         xs = (await s.scalars(select(Subject).where(Subject.is_active.is_(True)).order_by(Subject.name))).all()
-    xs = sorted(xs, key=natural_topic_key)   # «5-sinf …» «10-sinf …» dan oldin
+    xs = sorted(xs, key=skey)   # sinf bo'yicha: 5, 6 … 11; bir sinfda O'zbekiston tarixi, keyin Jahon tarixi
     kb = [[InlineKeyboardButton(text=f'📚 {x.name}', callback_data=f'sub:{x.id}')] for x in xs]
     kb.append([InlineKeyboardButton(text='⬅️ Orqaga', callback_data='mn:test')])
     kb.append([InlineKeyboardButton(text='🏠 Bosh menyu', callback_data='home')])
@@ -259,7 +260,7 @@ async def topics(c, state):
     async with SessionLocal() as s: 
         sub = await s.get(Subject, sid)
         xs = (await s.scalars(select(Topic).where(Topic.subject_id == sid).order_by(Topic.name))).all()
-    xs = sorted(xs, key=natural_topic_key)
+    xs = sorted(xs, key=tkey)
     kb = [[InlineKeyboardButton(text=f'📖 {x.name}', callback_data=f'topic:{x.id}')] for x in xs]
     kb.append([InlineKeyboardButton(text='⬅️ Orqaga', callback_data='subjects')])
     kb.append([InlineKeyboardButton(text='🏠 Bosh menyu', callback_data='home')])

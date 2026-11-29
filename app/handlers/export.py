@@ -31,6 +31,7 @@ from ..services.word_export import (
     export_filename,
     items_from_questions,
 )
+from ..tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ async def export_start(c: CallbackQuery):
         await c.answer("Fanlar topilmadi.", show_alert=True)
         return
 
-    subjects.sort(key=lambda s: _natural_key(s.name))
+    subjects.sort(key=skey)
 
     rows = [
         [
@@ -155,7 +156,7 @@ async def export_subject(c: CallbackQuery):
         await c.answer("Bu fanda mavzu yo'q.", show_alert=True)
         return
 
-    topics.sort(key=lambda t: _natural_key(t.name))
+    topics.sort(key=tkey)
 
     rows = []
 
@@ -352,7 +353,7 @@ async def export_run(c: CallbackQuery):
                         )
                     )
                 )
-                topics.sort(key=lambda t: _natural_key(t.name))
+                topics.sort(key=tkey)
 
                 sections = []
 

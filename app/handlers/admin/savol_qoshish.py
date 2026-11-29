@@ -29,6 +29,7 @@ from ..start import registration_complete
 from ...models import QuestionEditorGrant
 from ...role_management import RoleOperationRejected, RolePermissionDenied, set_question_editor_role
 from ._common import admin_menu, cancel_kb, is_admin, natural_topic_key, photo_bytes, save_question_image, subject_kb, topic_kb
+from ...tartib import skey, tkey
 
 router = Router()
 
@@ -39,7 +40,7 @@ async def add_question_start(c: CallbackQuery, state: FSMContext):
     if not await can_add_questions(c.from_user.id):
         return
     async with SessionLocal() as s:
-        subjects = (await s.scalars(select(Subject).order_by(Subject.name))).all()
+        subjects = sorted((await s.scalars(select(Subject))).all(), key=skey)
     if not subjects:
         await c.answer("Avval fan qo'shing.", show_alert=True)
         return
@@ -62,7 +63,7 @@ async def add_question_subject(c: CallbackQuery, state: FSMContext):
                 select(Topic).where(Topic.subject_id == sid).order_by(Topic.name)
             )
         ).all()
-        topics = sorted(topics, key=natural_topic_key)
+        topics = sorted(topics, key=tkey)
         subject = await s.get(Subject, sid)
     if not topics:
         await c.answer(

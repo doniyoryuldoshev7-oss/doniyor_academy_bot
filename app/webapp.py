@@ -46,6 +46,7 @@ from .services.imtihon import (
     unit_correct,
     view_key_to_canon,
 )
+from .tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -543,8 +544,8 @@ async def api_import_topics(request: web.Request):
 
     await _staff(request)
     async with SessionLocal() as session:
-        subjects = (await session.scalars(select(Subject).order_by(Subject.name))).all()
-        topics = (await session.scalars(select(Topic).order_by(Topic.name))).all()
+        subjects = sorted((await session.scalars(select(Subject))).all(), key=skey)
+        topics = sorted((await session.scalars(select(Topic))).all(), key=tkey)
     return web.json_response({
         "subjects": [
             {"id": s.id, "name": s.name,

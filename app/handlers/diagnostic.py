@@ -33,6 +33,7 @@ from ..services.diagnostic import (
     subject_capacity,
     topic_capacity,
 )
+from ..tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -152,7 +153,7 @@ async def render_setup(c, state):
 
     items = sorted(
         capacity.items(),
-        key=lambda kv: natural_key(kv[1]["name"]),
+        key=lambda kv: skey(kv[1]),
     )
 
     rows = []
@@ -352,7 +353,7 @@ async def render_topics(c, state, subject_id: int):
         await c.answer("Bu fanda savolli mavzu yo'q.", show_alert=True)
         return
 
-    topics.sort(key=lambda t: natural_key(t.name))
+    topics.sort(key=tkey)
 
     rows = []
 

@@ -29,6 +29,7 @@ from ..start import registration_complete
 from ...models import QuestionEditorGrant
 from ...role_management import RoleOperationRejected, RolePermissionDenied, set_question_editor_role
 from ._common import admin_menu, cancel_kb, is_admin, natural_topic_key, photo_bytes, save_question_image
+from ...tartib import skey, tkey
 
 router = Router()
 
@@ -42,7 +43,7 @@ async def catalog(c: CallbackQuery):
         return
 
     async with SessionLocal() as s:
-        subjects = (await s.scalars(select(Subject).order_by(Subject.name))).all()
+        subjects = sorted((await s.scalars(select(Subject))).all(), key=skey)
 
     if not subjects:
         await c.answer("Hali fanlar yo'q.", show_alert=True)
@@ -85,9 +86,9 @@ async def catalog_subject(c: CallbackQuery):
                 select(Topic).where(Topic.subject_id == sid).order_by(Topic.name)
             )
         ).all()
-        topics = sorted(topics, key=natural_topic_key)
+        topics = sorted(topics, key=tkey)
 
-        topics = sorted(topics, key=natural_topic_key)
+        topics = sorted(topics, key=tkey)
 
         topic_count = len(topics)
 

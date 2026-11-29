@@ -20,6 +20,7 @@ from .db import SessionLocal
 from .numfmt import pct_1
 from .models import AnswerLog, Question, Subject, TestAttempt, Topic, User
 from . import qtrans as _qt
+from .tartib import skey, tkey
 
 log = logging.getLogger(__name__)
 
@@ -124,7 +125,7 @@ def _helpers():
 async def api_s_subjects(request):
     async with SessionLocal() as s:
         subs = (await s.scalars(select(Subject).where(Subject.is_active.is_(True)).order_by(Subject.name))).all()
-        subs = sorted(subs, key=lambda x: tuple((0, int(p)) if p.isdigit() else (1, p) for p in re.split(r"(\d+)", (x.name or "").casefold())))
+        subs = sorted(subs, key=skey)
         rows = (
             await s.execute(
                 select(Topic.subject_id, func.count(Question.id))
@@ -153,7 +154,7 @@ async def api_s_topics(request):
             )
         ).all()
     cnt = {tid: n for tid, n in rows}
-    topics = sorted(topics, key=lambda t: natural_key(t.name))
+    topics = sorted(topics, key=tkey)
     return web.json_response({
         "subject": {"id": sub.id, "name": sub.name},
         "topics": [{"id": t.id, "name": t.name, "count": int(cnt.get(t.id, 0))} for t in topics],
