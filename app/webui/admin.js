@@ -33,6 +33,7 @@
     if (ME.admin) t.push(menuTile("chart", "o", "O'quvchilar natijasi", "Hisobotlar va tarix", () => (OQ.adminReports ? OQ.adminReports(admin) : soon("O'quvchilar natijasi"))));
     if (ME.admin) t.push(menuTile("chart", "p", "Savollar sifati", "Shubhali va qiyin savollar", () => (OQ.quality ? OQ.quality(admin) : soon("Savollar sifati"))));
     if (ME.admin) t.push(menuTile("chart", "g", "Statistika", "Tizim statistikasi", () => (OQ.adminStats ? OQ.adminStats() : soon("Statistika"))));
+    if (ME.admin) t.push(menuTile("check", "o", "Fan limiti", "To'lov cheklari va sozlamalar", () => (OQ.limit ? OQ.limit.admin(admin) : soon("Fan limiti"))));
     screen(ME.admin || ME.editor ? "Admin panel" : "Ustoz bo'limi", "Kerakli bo'limni tanlang:", home, tiles(...t));
   }
 

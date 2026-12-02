@@ -236,6 +236,20 @@ async def smart_review_dashboard(c, state):
     await c.answer()
 
 
+async def _lim_block(c, tid) -> bool:
+    """Fan limiti yo'q bo'lsa «Limit sotib olish» ekranini ko'rsatadi va True qaytaradi."""
+    from ..services.limit import can_take_topic, topic_subject
+    if await can_take_topic(c.from_user.id, tid):
+        return False
+    sid = await topic_subject(tid)
+    if sid is None:
+        await c.answer("Mavzu topilmadi.", show_alert=True)
+        return True
+    from .limit import buy_view
+    text, kb = await buy_view(c.from_user.id, sid)
+    await edit_or_answer(c.message, text, reply_markup=kb)
+    await c.answer("Bu fan uchun limit kerak.", show_alert=True)
+    return True
 def _back(key):
     from .menyu import back_kb
     return back_kb(key)
@@ -247,16 +261,38 @@ async def subjects(c, state):
     async with SessionLocal() as s: 
         xs = (await s.scalars(select(Subject).where(Subject.is_active.is_(True)).order_by(Subject.name))).all()
     xs = sorted(xs, key=skey)   # sinf bo'yicha: 5, 6 … 11; bir sinfda O'zbekiston tarixi, keyin Jahon tarixi
-    kb = [[InlineKeyboardButton(text=f'📚 {x.name}', callback_data=f'sub:{x.id}')] for x in xs]
+    from ..services.limit import subject_state as _lim_state, fmt_local as _lim_fmt
+    try:
+        lim = await _lim_state(c.from_user.id)
+    except Exception:
+        lim = {"on": False, "free": True, "until": {}}
+
+    def _lbl(x):
+        if lim["free"]:
+            return f'📚 {x.name}'
+        until = lim["until"].get(x.id)
+        return f'✅ {x.name} · {_lim_fmt(until)[:5]} gacha' if until else f'🔒 {x.name}'
+
+    kb = [[InlineKeyboardButton(text=_lbl(x), callback_data=f'sub:{x.id}')] for x in xs]
     kb.append([InlineKeyboardButton(text='⬅️ Orqaga', callback_data='mn:test')])
     kb.append([InlineKeyboardButton(text='🏠 Bosh menyu', callback_data='home')])
-    await edit_or_answer(c.message, '📚 <b>Fanlar</b>\n\nFanni tanlang:', reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
+    head = '📚 <b>Fanlar</b>\n\nFanni tanlang:'
+    if lim["on"] and not lim["free"]:
+        head += '\n\n🔒 — limit kerak, ✅ — ochiq (qachongacha). Limitni fanni bosib sotib olasiz.'
+    await edit_or_answer(c.message, head, reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
     await c.answer()
 
 @router.callback_query(F.data.startswith('sub:'))
 async def topics(c, state):
     await state.clear()
     sid = int(c.data.split(':')[1])
+    from ..services.limit import can_open_subject as _lim_ok
+    if not await _lim_ok(c.from_user.id, sid):
+        from .limit import buy_view
+        text, kb = await buy_view(c.from_user.id, sid)
+        await edit_or_answer(c.message, text, reply_markup=kb)
+        await c.answer()
+        return
     async with SessionLocal() as s: 
         sub = await s.get(Subject, sid)
         xs = (await s.scalars(select(Topic).where(Topic.subject_id == sid).order_by(Topic.name))).all()
@@ -272,6 +308,8 @@ async def choose(c, state):
     await state.clear()
 
     tid = int(c.data.split(':')[1])
+    if await _lim_block(c, tid):
+        return
 
     async with SessionLocal() as s:
         topic = await s.get(Topic, tid)
@@ -332,6 +370,8 @@ async def start(c, state):
     _, tid, size = c.data.split(':')
     tid = int(tid)
     size = int(size)
+    if await _lim_block(c, tid):
+        return
     async with SessionLocal() as s: 
         qs = list(
             (

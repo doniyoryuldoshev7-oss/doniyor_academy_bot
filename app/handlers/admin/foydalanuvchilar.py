@@ -534,6 +534,15 @@ async def admin_user_detail(c: CallbackQuery):
     buttons.append(
         [
             InlineKeyboardButton(
+                text="\U0001f39f Limitlar",
+                callback_data=f"lim:u:{user.telegram_id}",
+            )
+        ]
+    )
+
+    buttons.append(
+        [
+            InlineKeyboardButton(
                 text="\U0001f465 Foydalanuvchilar",
                 callback_data="adm:users",
             )
