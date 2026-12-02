@@ -132,7 +132,7 @@ async def start_cmd(message: Message, state: FSMContext):
         if user.is_blocked:
             await state.clear()
             await message.answer(
-                "?? <b>Sizning hisobingiz bloklangan.</b>\n\n"
+                "\U0001f6ab <b>Sizning hisobingiz bloklangan.</b>\n\n"
                 "Botdan foydalanish uchun administratorga murojaat qiling."
             )
             return

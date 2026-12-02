@@ -18,7 +18,8 @@ from aiogram.types import (
     ReplyKeyboardRemove,
 )
 from aiogram.fsm.context import FSMContext
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_
+from aiogram.fsm.state import State, StatesGroup
 
 from ..config import settings
 from ..db import SessionLocal
@@ -2416,69 +2417,292 @@ async def reject_user(c: CallbackQuery):
 
     await c.answer("Foydalanuvchi rad etildi.")
 
-@router.callback_query(F.data == "adm:users")
-async def admin_users(c: CallbackQuery):
-    if not is_admin(c.from_user.id):
-        return
+# -------------------- O'QUVCHILAR: RO'YXAT, QIDIRUV, BLOKLASH --------------------
 
+USERS_PAGE_SIZE = 15
+
+
+class UserSearchState(StatesGroup):
+    waiting_query = State()
+
+
+def _user_button(user: User) -> InlineKeyboardButton:
+    status_icon = {
+        "approved": "✅",
+        "pending": "⏳",
+        "rejected": "❌",
+    }.get(user.registration_status, "❓")
+    if user.is_blocked:
+        status_icon = "\U0001f6ab"
+    name = user.full_name or "Nomsiz"
+    return InlineKeyboardButton(
+        text=f"{status_icon} {name}",
+        callback_data=f"adm:user:{user.telegram_id}",
+    )
+
+
+async def _render_users(c: CallbackQuery, page: int, only_blocked: bool):
     async with SessionLocal() as s:
+        q = select(User)
+        cnt = select(func.count(User.id))
+        if only_blocked:
+            q = q.where(User.is_blocked.is_(True))
+            cnt = cnt.where(User.is_blocked.is_(True))
+        total = await s.scalar(cnt) or 0
+        total_all = await s.scalar(select(func.count(User.id))) or 0
+        total_blocked = await s.scalar(
+            select(func.count(User.id)).where(User.is_blocked.is_(True))
+        ) or 0
+        pages = max(1, (total + USERS_PAGE_SIZE - 1) // USERS_PAGE_SIZE)
+        page = max(0, min(page, pages - 1))
         users = (
             await s.scalars(
-                select(User).order_by(User.created_at.desc())
+                q.order_by(User.created_at.desc(), User.id.desc())
+                .offset(page * USERS_PAGE_SIZE)
+                .limit(USERS_PAGE_SIZE)
             )
         ).all()
 
-    if not users:
-        await c.message.edit_text(
-            "Foydalanuvchilar hali mavjud emas.",
-            reply_markup=InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [InlineKeyboardButton(text="Admin panel", callback_data="admin")]
-                ]
-            ),
-        )
-        await c.answer()
-        return
+    flt = "blk" if only_blocked else "all"
+    keyboard = [[_user_button(u)] for u in users]
 
-    keyboard = []
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton(
+            text="◀️ Oldingi", callback_data=f"adm:users:{flt}:{page - 1}"))
+    if page < pages - 1:
+        nav.append(InlineKeyboardButton(
+            text="Keyingi ▶️", callback_data=f"adm:users:{flt}:{page + 1}"))
+    if nav:
+        keyboard.append(nav)
 
-    for user in users:
-        status_icon = {
-            "approved": "\u2705",
-            "pending": "\u23f3",
-            "rejected": "\u274c",
-        }.get(user.registration_status, "\u2753")
+    keyboard.append([InlineKeyboardButton(
+        text="\U0001f50e Qidirish (ID, @username yoki ism)",
+        callback_data="adm:users_search",
+    )])
+    if only_blocked:
+        keyboard.append([InlineKeyboardButton(
+            text="\U0001f465 Hammasi", callback_data="adm:users:all:0")])
+    else:
+        keyboard.append([InlineKeyboardButton(
+            text=f"\U0001f6ab Bloklanganlar ({total_blocked})",
+            callback_data="adm:users:blk:0")])
+    keyboard.append([InlineKeyboardButton(text="Admin panel", callback_data="admin")])
 
-        name = user.full_name or "Nomsiz"
-
-        keyboard.append(
-            [
-                InlineKeyboardButton(
-                    text=f"{status_icon} {name}",
-                    callback_data=f"adm:user:{user.telegram_id}",
-                )
-            ]
-        )
-
-    keyboard.append(
-        [
-            InlineKeyboardButton(
-                text="Admin panel",
-                callback_data="admin",
-            )
-        ]
+    title = "\U0001f6ab BLOKLANGAN O'QUVCHILAR" if only_blocked else "\U0001f465 FOYDALANUVCHILAR"
+    if total == 0:
+        body = "Bloklangan o'quvchi yo'q." if only_blocked else "Foydalanuvchilar hali mavjud emas."
+    else:
+        body = "Kerakli o'quvchini tanlang:"
+    text = (
+        f"<b>{title}</b>\n\n"
+        f"Jami: <b>{total_all}</b> ta, bloklangan: <b>{total_blocked}</b> ta\n"
+        f"Sahifa: {page + 1}/{pages}\n\n"
+        f"{body}\n\n"
+        "<i>Tezkor buyruqlar: /blok ID yoki @username, /ochish ID yoki @username</i>"
     )
+    try:
+        await c.message.edit_text(
+            text,
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard),
+            parse_mode="HTML",
+        )
+    except Exception as e:
+        if "message is not modified" not in str(e):
+            raise
+    await c.answer()
 
+
+@router.callback_query(F.data == "adm:users")
+async def admin_users(c: CallbackQuery, state: FSMContext):
+    if not is_admin(c.from_user.id):
+        return
+    await state.clear()
+    await _render_users(c, 0, False)
+
+
+@router.callback_query(F.data.startswith("adm:users:"))
+async def admin_users_page(c: CallbackQuery, state: FSMContext):
+    if not is_admin(c.from_user.id):
+        return
+    await state.clear()
+    parts = c.data.split(":")
+    only_blocked = len(parts) > 2 and parts[2] == "blk"
+    try:
+        page = int(parts[3])
+    except (IndexError, ValueError):
+        page = 0
+    await _render_users(c, page, only_blocked)
+
+
+async def _find_users(query: str, limit: int = 20) -> list[User]:
+    query = (query or "").strip()
+    if not query:
+        return []
+    async with SessionLocal() as s:
+        if query.lstrip("-").isdigit():
+            user = await s.scalar(select(User).where(User.telegram_id == int(query)))
+            return [user] if user else []
+        if query.startswith("@"):
+            name = query[1:].strip()
+            if not name:
+                return []
+            return (
+                await s.scalars(
+                    select(User).where(func.lower(User.username) == name.lower()).limit(limit)
+                )
+            ).all()
+        like = f"%{query}%"
+        return (
+            await s.scalars(
+                select(User)
+                .where(
+                    or_(
+                        User.full_name.ilike(like),
+                        User.username.ilike(like),
+                        User.phone_number.ilike(like),
+                    )
+                )
+                .order_by(User.created_at.desc())
+                .limit(limit)
+            )
+        ).all()
+
+
+@router.callback_query(F.data == "adm:users_search")
+async def admin_users_search(c: CallbackQuery, state: FSMContext):
+    if not is_admin(c.from_user.id):
+        return
+    await state.set_state(UserSearchState.waiting_query)
     await c.message.edit_text(
-        "<b>\U0001f465 FOYDALANUVCHILAR</b>\n\n"
-        "Kerakli foydalanuvchini tanlang:",
-        reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=keyboard
-        ),
+        "\U0001f50e <b>O'quvchini qidirish</b>\n\n"
+        "Telegram ID, @username, ism-familiya yoki telefon raqamini yuboring:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ Ro'yxatga qaytish", callback_data="adm:users")]
+        ]),
+        parse_mode="HTML",
+    )
+    await c.answer()
+
+
+@router.message(UserSearchState.waiting_query)
+async def admin_users_search_query(m: Message, state: FSMContext):
+    if not is_admin(m.from_user.id):
+        return
+    users = await _find_users(m.text or "")
+    keyboard = [[_user_button(u)] for u in users]
+    keyboard.append([InlineKeyboardButton(
+        text="⬅️ Ro'yxatga qaytish", callback_data="adm:users")])
+    if users:
+        await state.clear()
+        text = f"\U0001f50e Topildi: <b>{len(users)}</b> ta. Kerakli o'quvchini tanlang:"
+    else:
+        text = (
+            "Hech kim topilmadi. Boshqa ID, @username yoki ismni yuboring "
+            "(yoki ro'yxatga qayting)."
+        )
+    await m.answer(
+        text,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard),
         parse_mode="HTML",
     )
 
-    await c.answer()
+
+async def _set_blocked(bot, telegram_id: int, value: bool) -> tuple[str, User | None]:
+    """Natija: ("ok" | "admin" | "notfound" | "same", user)."""
+    if telegram_id in settings.admins:
+        return "admin", None
+    async with SessionLocal() as s:
+        user = await s.scalar(select(User).where(User.telegram_id == telegram_id))
+        if not user:
+            return "notfound", None
+        if bool(user.is_blocked) == value:
+            return "same", user
+        user.is_blocked = value
+        await s.commit()
+        await s.refresh(user)
+
+    # O'quvchiga xabar beramiz (bot bloklangan bo'lsa, jim o'tamiz)
+    try:
+        if value:
+            await bot.send_message(
+                telegram_id,
+                "\U0001f6ab <b>Sizning hisobingiz bloklandi.</b>\n\n"
+                "Botdan foydalanish uchun administratorga murojaat qiling.",
+                parse_mode="HTML",
+            )
+        else:
+            await bot.send_message(
+                telegram_id,
+                "✅ <b>Hisobingiz qayta ochildi.</b>\n\n"
+                "Botdan yana foydalanishingiz mumkin: /start ni bosing.",
+                parse_mode="HTML",
+            )
+    except Exception:
+        pass
+    return "ok", user
+
+
+async def _block_command(m: Message, value: bool):
+    if not is_admin(m.from_user.id):
+        return
+    cmd = "/blok" if value else "/ochish"
+    parts = (m.text or "").split(maxsplit=1)
+    arg = parts[1].strip() if len(parts) > 1 else ""
+    if not arg:
+        await m.answer(
+            f"Foydalanish: <code>{cmd} 123456789</code> yoki <code>{cmd} @username</code>",
+            parse_mode="HTML",
+        )
+        return
+    if not (arg.lstrip("-").isdigit() or arg.startswith("@")):
+        await m.answer(
+            "Telegram ID (raqam) yoki @username yozing. Ism bo'yicha qidirish uchun: "
+            "Admin panel → \U0001f465 Foydalanuvchilar → \U0001f50e Qidirish."
+        )
+        return
+    users = await _find_users(arg)
+    if not users:
+        await m.answer("Bunday o'quvchi topilmadi.")
+        return
+    if len(users) > 1:
+        await m.answer(
+            "Bir nechta o'quvchi topildi, kerakligini tanlang:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_user_button(u)] for u in users]),
+        )
+        return
+    target = users[0]
+    result, user = await _set_blocked(m.bot, target.telegram_id, value)
+    name = target.full_name or "Nomsiz"
+    if result == "admin":
+        text = "Administratorni bloklab bo'lmaydi."
+    elif result == "same":
+        text = (f"<b>{name}</b> allaqachon bloklangan." if value
+                else f"<b>{name}</b> bloklanmagan.")
+    elif value:
+        text = f"\U0001f6ab <b>{name}</b> (<code>{target.telegram_id}</code>) bloklandi."
+    else:
+        text = f"\U0001f513 <b>{name}</b> (<code>{target.telegram_id}</code>) blokdan chiqarildi."
+    await m.answer(
+        text,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text="\U0001f464 O'quvchi kartasi",
+            callback_data=f"adm:user:{target.telegram_id}",
+        )]]),
+        parse_mode="HTML",
+    )
+
+
+@router.message(Command("blok"))
+async def cmd_block(m: Message, state: FSMContext):
+    await _block_command(m, True)
+
+
+@router.message(Command("ochish"))
+async def cmd_unblock(m: Message, state: FSMContext):
+    await _block_command(m, False)
+
+
 @router.callback_query(F.data.startswith("adm:user:"))
 async def admin_user_detail(c: CallbackQuery):
     if not is_admin(c.from_user.id):
@@ -2593,68 +2817,34 @@ async def admin_user_detail(c: CallbackQuery):
 async def block_user(c: CallbackQuery):
     if not is_admin(c.from_user.id):
         return
-
-    telegram_id = int(c.data.split(":")[2])
-
-    async with SessionLocal() as s:
-        user = await s.scalar(
-            select(User).where(User.telegram_id == telegram_id)
-        )
-
-        if not user:
-            await c.answer(
-                "Foydalanuvchi topilmadi.",
-                show_alert=True,
-            )
-            return
-
-        if user.is_blocked:
-            await c.answer(
-                "Bu foydalanuvchi allaqachon bloklangan.",
-                show_alert=True,
-            )
-            return
-
-        user.is_blocked = True
-        await s.commit()
-
-    await c.answer("\U0001f6ab Foydalanuvchi bloklandi.")
-
-    await admin_user_detail(c)
+    await _toggle_block(c, True)
 
 
 @router.callback_query(F.data.startswith("adm:unblock_user:"))
 async def unblock_user(c: CallbackQuery):
     if not is_admin(c.from_user.id):
         return
+    await _toggle_block(c, False)
 
+
+async def _toggle_block(c: CallbackQuery, value: bool):
     telegram_id = int(c.data.split(":")[2])
-
-    async with SessionLocal() as s:
-        user = await s.scalar(
-            select(User).where(User.telegram_id == telegram_id)
+    result, _ = await _set_blocked(c.bot, telegram_id, value)
+    if result == "admin":
+        await c.answer("Administratorni bloklab bo'lmaydi.", show_alert=True)
+        return
+    if result == "notfound":
+        await c.answer("Foydalanuvchi topilmadi.", show_alert=True)
+        return
+    if result == "same":
+        await c.answer(
+            "Bu foydalanuvchi allaqachon bloklangan." if value
+            else "Bu foydalanuvchi bloklanmagan.",
+            show_alert=True,
         )
-
-        if not user:
-            await c.answer(
-                "Foydalanuvchi topilmadi.",
-                show_alert=True,
-            )
-            return
-
-        if not user.is_blocked:
-            await c.answer(
-                "Bu foydalanuvchi bloklanmagan.",
-                show_alert=True,
-            )
-            return
-
-        user.is_blocked = False
-        await s.commit()
-
-    await c.answer("\U0001f513 Foydalanuvchi blokdan chiqarildi.")
-
+        return
+    await c.answer(
+        "\U0001f6ab Foydalanuvchi bloklandi." if value
+        else "\U0001f513 Foydalanuvchi blokdan chiqarildi."
+    )
     await admin_user_detail(c)
-
-
-

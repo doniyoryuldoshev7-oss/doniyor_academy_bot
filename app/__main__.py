@@ -39,12 +39,12 @@ class BlockedUserMiddleware(BaseMiddleware):
             if hasattr(event, "answer"):
                 if event.__class__.__name__ == "CallbackQuery":
                     await event.answer(
-                        "?? Hisobingiz bloklangan.",
+                        "\U0001f6ab Hisobingiz bloklangan.",
                         show_alert=True,
                     )
                 else:
                     await event.answer(
-                        "?? <b>Sizning hisobingiz bloklangan.</b>\n\n"
+                        "\U0001f6ab <b>Sizning hisobingiz bloklangan.</b>\n\n"
                         "Botdan foydalanish uchun administratorga murojaat qiling."
                     )
             return
