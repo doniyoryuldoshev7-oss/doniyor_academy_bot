@@ -61,6 +61,7 @@
     if (c.blocked) nodes.push(btn("alt", "🔓 Blokdan chiqarish", () => act("unblock", tg, "Foydalanuvchi blokdan chiqarildi.")));
     else if (c.can_block) nodes.push(btn("alt", "🚫 Bloklash", () => confirmSheet("Bloklaysizmi?", `${c.name} botdan foydalana olmaydi.`, "Ha, bloklash", () => act("block", tg, "Foydalanuvchi bloklandi."))));
     if (OQ.usersX) { try { nodes.push(...(await OQ.usersX.roleBox(c, here))); } catch (e) { /* huquq bloki ixtiyoriy */ } }
+    if (OQ.limit) nodes.push(btn("alt", "🎟 Limitlar", () => OQ.limit.user(tg, here)));
     screen("Foydalanuvchi", c.name, () => users(), ...nodes);
   }
 

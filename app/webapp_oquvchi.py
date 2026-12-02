@@ -135,12 +135,33 @@ async def api_s_subjects(request):
             )
         ).all()
     cnt = {sid: n for sid, n in rows}
-    return web.json_response({"subjects": [{"id": x.id, "name": x.name, "count": int(cnt.get(x.id, 0))} for x in subs]})
+    from .services.limit import subject_state, fmt_local
+
+    try:
+        lim = await subject_state(request["tg_id"])
+    except Exception:
+        log.exception("limit holati")
+        lim = {"on": False, "free": True, "until": {}}
+
+    def _lk(x):
+        if lim["free"]:
+            return {}
+        until = lim["until"].get(x.id)
+        return {"locked": until is None, "until": fmt_local(until) if until else ""}
+
+    return web.json_response({
+        "limit_on": bool(lim["on"] and not lim["free"]),
+        "subjects": [{"id": x.id, "name": x.name, "count": int(cnt.get(x.id, 0)), **_lk(x)} for x in subs],
+    })
 
 
 async def api_s_topics(request):
     _err, _ = _helpers()
     sid = int(request.match_info["id"])
+    from .services.limit import can_open_subject
+
+    if not await can_open_subject(request["tg_id"], sid):
+        return web.json_response({"error": "Bu fan uchun limit kerak.", "limit": sid}, status=402)
     async with SessionLocal() as s:
         sub = await s.get(Subject, sid)
         if sub is None or not sub.is_active:
@@ -171,6 +192,10 @@ async def api_s_start(request):
         tid = int(body.get("topic_id"))
     except (TypeError, ValueError):
         return _err("Mavzu tanlanmadi.")
+    from .services.limit import can_take_topic
+
+    if not await can_take_topic(request["tg_id"], tid):
+        return web.json_response({"error": "Bu fan uchun limit kerak.", "limit": True}, status=402)
     async with SessionLocal() as s:
         topic = await s.get(Topic, tid)
         if topic is None:
@@ -400,7 +425,7 @@ async def api_s_qimg(request):
 
 # Qo'shimcha bo'limlar: har biri alohida modul (server: webapp_<nom>.py, brauzer: webui/<nom>.js).
 # Bittasi xato bersa, qolganlari ishlayveradi.
-MODULES = ["takror", "diagnostika", "topshiriq", "admin", "eksport", "users", "hisobot", "usersx", "ustoz", "ustozt", "imtihon", "elon", "eslatma", "guruh"]
+MODULES = ["takror", "diagnostika", "topshiriq", "admin", "eksport", "users", "hisobot", "usersx", "ustoz", "ustozt", "imtihon", "elon", "eslatma", "guruh", "limit"]
 JS_FILES = {"oquvchi", "til"} | set(MODULES)
 
 

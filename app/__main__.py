@@ -146,6 +146,9 @@ async def main():
 
     dp.include_router(start.router)
     dp.include_router(student.router)
+    from .handlers import limit as limit_handlers  # fan testlari limiti (to'lov cheki)
+
+    dp.include_router(limit_handlers.router)
     from .handlers import menyu
 
     dp.include_router(menyu.router)
@@ -311,6 +314,8 @@ async def main():
     from .services.imtihon import expiry_loop
 
     exam_task = asyncio.create_task(expiry_loop(bot))
+
+    limit_task = asyncio.create_task(limit_handlers.expiry_warn_loop(bot))
 
     # Qayta ishga tushishdan oldin boshlangan guruh testlarini tekshirish
     try:

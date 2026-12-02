@@ -484,3 +484,34 @@ class ImportBatch(Base):
     open_ids: Mapped[str] = mapped_column(Text, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     undone: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# Fan testlari uchun pullik limit (app/services/limit.py)
+class SubjectAccess(Base):
+    """O'quvchining bitta fan testlariga ruxsati va tugash vaqti (UTC)."""
+    __tablename__ = "subject_access"
+    __table_args__ = (UniqueConstraint("user_id", "subject_id", name="uq_subject_access_user_subject"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    warned: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class LimitPayment(Base):
+    """O'quvchi yuborgan to'lov cheki: pending -> approved | rejected."""
+    __tablename__ = "limit_payments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), index=True)
+    amount: Mapped[int] = mapped_column(Integer, default=10000)
+    days: Mapped[int] = mapped_column(Integer, default=7)
+    file_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_document: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    decided_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

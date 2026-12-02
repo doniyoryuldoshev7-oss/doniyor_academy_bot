@@ -125,18 +125,24 @@
     wait();
     let d;
     try { d = await api("/api/s/subjects"); } catch (e) { toast(e.message); return testHub(); }
+    /* fan limiti yoqilgan bo'lsa: 🔒 — limit kerak, ✅ — ochiq (qachongacha) */
+    const open = (s) => (s.locked && OQ.limit ? OQ.limit.buy(s.id, subjects) : topics(s.id));
+    const lim = (s) => (s.locked ? " · 🔒 limit kerak" : s.until ? ` · ✅ ${s.until} gacha` : "");
     const nodes = d.subjects.length ? d.subjects.map((s) =>
-      el("div", { class: "card tap", onclick: () => topics(s.id) },
+      el("div", { class: "card tap", onclick: () => open(s) },
         el("div", { class: "row" }, el("div", { class: "ic b", style: "width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none" }, icon("book")),
-          el("div", { class: "grow" }, el("b", {}, s.name), el("div", { class: "hint" }, `${s.count} ta savol`)), icon("chev"))))
+          el("div", { class: "grow" }, el("b", {}, s.name), el("div", { class: "hint" }, `${s.count} ta savol${lim(s)}`)), icon("chev"))))
       : [empty("Hozircha fanlar yo'q.")];
-    screen("Fanlar", "Fanni tanlang:", testHub, ...nodes);
+    screen("Fanlar", d.limit_on ? "Fanni tanlang. Limitni fanni bosib sotib olasiz." : "Fanni tanlang:", testHub, ...nodes);
   }
 
   async function topics(sid) {
     wait();
     let d;
-    try { d = await api(`/api/s/topics/${sid}`); } catch (e) { toast(e.message); return subjects(); }
+    try { d = await api(`/api/s/topics/${sid}`); } catch (e) {
+      if (e.status === 402 && OQ.limit) return OQ.limit.buy(sid, subjects);
+      toast(e.message); return subjects();
+    }
     const nodes = d.topics.length ? d.topics.map((t) =>
       el("div", { class: "card tap", style: t.count ? "" : "opacity:.55", onclick: () => (t.count ? topicInfo(sid, t) : toast("Bu mavzuda hozircha test yo'q.")) },
         el("div", { class: "row" }, el("div", { class: "grow" }, el("b", {}, t.name)), el("span", { class: "tag" }, `${t.count} ta`), icon("chev"))))
@@ -176,7 +182,7 @@
   async function startQuiz(topicId, size, from) {
     let d;
     try { d = await api("/api/s/start", { method: "POST", body: JSON.stringify({ topic_id: topicId, size }) }); }
-    catch (e) { return toast(e.message); }
+    catch (e) { toast(e.message); if (e.status === 402) subjects(); return; }
     Object.assign(Q, { topic: d.topic, qs: d.questions, i: 0, ans: {}, busy: false, from: from || null });
     saveQuiz();
     closing(true);
@@ -397,7 +403,7 @@
   };
 
   /* qo'shimcha bo'limlar (har biri alohida fayl; biri yuklanmasa, qolganlari ishlayveradi) */
-  ["takror", "diagnostika", "topshiriq", "admin", "eksport", "users", "hisobot", "usersx", "ustoz", "ustozt", "imtihon", "elon", "eslatma", "guruh"].forEach((n) => {
+  ["takror", "diagnostika", "topshiriq", "admin", "eksport", "users", "hisobot", "usersx", "ustoz", "ustozt", "imtihon", "elon", "eslatma", "guruh", "limit"].forEach((n) => {
     const sc = document.createElement("script");
     sc.src = `/app/${n}.js`;
     document.head.append(sc);

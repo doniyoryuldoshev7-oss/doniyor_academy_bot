@@ -18,6 +18,7 @@ ADMIN = COMMON + [
     BotCommand(command="ustoz", description="👨‍🏫 Ustoz paneli"),
     BotCommand(command="savol_sifati", description="🔎 Savollar sifati"),
     BotCommand(command="guruhlar", description="👥 Guruhlar"),
+    BotCommand(command="limit", description="💳 Fan limiti va to'lovlar"),
 ]
 
 
