@@ -91,9 +91,10 @@
 
   /* ---------- ma'lumot ---------- */
   const MAPS = {};
-  let BEST = {}, WEAK = {};
+  let BEST = {}, WEAK = {}, VER = {};
+  /* ?v=<xesh>: xarita yangilansa, telefon eski nusxani xotiradan olmaydi */
   async function loadMap(name) {
-    if (!MAPS[name]) MAPS[name] = await api(`/api/x/map/${name}`);
+    if (!MAPS[name]) MAPS[name] = await api(`/api/x/map/${name}` + (VER[name] ? `?v=${VER[name]}` : ""));
     return MAPS[name];
   }
   /* [sarlavha, [[xarita fayli, to'plam], ...]] */
@@ -118,14 +119,14 @@
   async function hub() {
     stopTimer(); closing(false);
     wait();
-    let maps;
+    try {
+      const r = await api("/api/x/best");
+      BEST = r.best || {}; WEAK = r.weak || {}; VER = r.ver || {};
+    } catch (e) { toast(e.message); }
     try {
       const files = [...new Set(GROUPS.flatMap(([, list]) => list.map(([m]) => m)))];
       await Promise.all(files.map(loadMap));
-      maps = true;
-      const r = await api("/api/x/best");
-      BEST = r.best || {}; WEAK = r.weak || {};
-    } catch (e) { toast(e.message); if (!maps) return toOrigin(); }
+    } catch (e) { toast(e.message); return toOrigin(); }
     const nodes = [];
     GROUPS.forEach(([title, list]) => {
       nodes.push(el("div", { class: "sec" }, title));

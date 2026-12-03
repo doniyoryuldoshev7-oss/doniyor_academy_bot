@@ -7,6 +7,7 @@ Reyting: har o'quvchi faqat o'z o'rni va natijasini ko'radi.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from datetime import datetime
@@ -43,6 +44,12 @@ def set_ids() -> dict[str, frozenset]:
     return out
 
 
+@lru_cache(maxsize=None)
+def map_versions() -> dict[str, str]:
+    """Har xarita faylining qisqa xeshi: fayl o'zgarsa, telefon eski nusxani xotiradan olmaydi."""
+    return {name: hashlib.md5(_raw(name)).hexdigest()[:10] for name in MAPS}
+
+
 def set_sizes() -> dict[str, int]:
     return {k: len(v) for k, v in set_ids().items()}
 
@@ -51,8 +58,10 @@ async def api_x_map(request):
     name = request.match_info["name"]
     if name not in MAPS:
         return _err("Xarita topilmadi.", 404)
+    # ?v=<xesh> bilan so'ralsa, uzoq saqlanadi (fayl o'zgarsa xesh ham o'zgaradi); xeshsiz — qisqa
+    fresh = request.query.get("v") == map_versions()[name]
     resp = web.Response(body=_raw(name), content_type="application/json",
-                        headers={"Cache-Control": "private, max-age=86400"})
+                        headers={"Cache-Control": "private, max-age=2592000" if fresh else "no-cache"})
     resp.enable_compression()
     return resp
 
@@ -149,7 +158,7 @@ async def api_x_best(request):
             select(MapScore.set_key, func.max(MapScore.pct)).where(MapScore.user_id == uid).group_by(MapScore.set_key)
         )).all()
         weak = await _weak_list(s, uid)
-    return web.json_response({"best": {k: int(p) for k, p in rows}, "weak": weak})
+    return web.json_response({"best": {k: int(p) for k, p in rows}, "weak": weak, "ver": map_versions()})
 
 
 async def api_x_finish(request):
