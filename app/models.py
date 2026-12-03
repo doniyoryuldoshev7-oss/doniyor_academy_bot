@@ -515,3 +515,17 @@ class LimitPayment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     decided_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class MapScore(Base):
+    """Xarita o'yini natijasi (har bir o'yin alohida qator)."""
+
+    __tablename__ = "map_scores"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    set_key: Mapped[str] = mapped_column(String(40), index=True)
+    total: Mapped[int] = mapped_column(Integer)
+    first_try: Mapped[int] = mapped_column(Integer)
+    pct: Mapped[int] = mapped_column(Integer)
+    ms: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
