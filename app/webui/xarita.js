@@ -26,6 +26,9 @@
       .xr .it { fill:#2a4a85; stroke:#7fa6e8; stroke-width:.9; transition:fill .2s; cursor:pointer; }
       .xr .it.bg { fill:#22406f; cursor:default; }
       .xr .it.out { fill:#1b2c4f; stroke:#2b416d; stroke-width:.6; }
+      .xr .water { fill:#0c2a5c; stroke:#4f8fe0; stroke-width:.7; pointer-events:none; }
+      .xr .riv { fill:none; stroke:#5aa8ff; stroke-width:1.5; opacity:.85; pointer-events:none; }
+      .xr .hl { fill:none; stroke:#f5c04e; stroke-width:1.5; stroke-dasharray:5 4; opacity:.75; pointer-events:none; }
       .xr .it.dot { fill:#f1f5ff; stroke:#0b1730; stroke-width:1.5; }
       .xr .it.ok1 { fill:#2fd38c; } .xr .it.ok2 { fill:#c9d94a; } .xr .it.ok3 { fill:#ffb84a; } .xr .it.miss { fill:#ff6b78; }
       .xr .it.hit { fill:#ff6b78; } .xr .it.show { animation:xrBlink .45s 4 alternate; }
@@ -39,8 +42,8 @@
       .xr-zoom button { width:38px; height:38px; border-radius:12px; border:1px solid var(--line2); background:#0b1730dd; color:var(--t);
         font-size:20px; font-weight:800; cursor:pointer; }
       .xr-say { position:absolute; left:50%; top:10px; transform:translateX(-50%); background:#0b1730ee; border:1px solid var(--line2);
-        padding:7px 14px; border-radius:99px; font-size:13.5px; font-weight:700; white-space:nowrap; max-width:92%; overflow:hidden;
-        text-overflow:ellipsis; pointer-events:none; opacity:0; transition:opacity .2s; }
+        padding:7px 14px; border-radius:16px; font-size:13.5px; font-weight:700; width:max-content; max-width:92%; text-align:center;
+        pointer-events:none; opacity:0; transition:opacity .2s; }
       .xr-say.on { opacity:1; } .xr-say.bad { color:#ffd0d4; border-color:#ff6b7866; } .xr-say.good { color:#c8f5e0; border-color:#2fd38c66; }
       .xr-legend { display:flex; flex-wrap:wrap; gap:6px 12px; margin:10px 0 0; font-size:12px; color:var(--h); }
       .xr-legend i { display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:5px; vertical-align:-1px; }`;
@@ -56,8 +59,9 @@
   const GROUPS = [
     ["🇺🇿 O'zbekiston", "uzb", ["viloyat", "shahar"]],
     ["🌍 Dunyo", "dunyo", ["markaziy", "osiyo", "yevropa", "afrika", "shamerika", "jamerika", "okeaniya", "dunyo"]],
+    ["📜 Tarixiy xaritalar", "tarix", ["tviloyat", "tshahar"]],
   ];
-  const ICON = { viloyat: "🗺", shahar: "🏙", markaziy: "🏔", osiyo: "🌏", yevropa: "🏰", afrika: "🌍", shamerika: "🗽", jamerika: "🌎", okeaniya: "🏝", dunyo: "🌐" };
+  const ICON = { viloyat: "🗺", shahar: "🏙", markaziy: "🏔", osiyo: "🌏", yevropa: "🏰", afrika: "🌍", shamerika: "🗽", jamerika: "🌎", okeaniya: "🏝", dunyo: "🌐", tviloyat: "🏛", tshahar: "🏺" };
   const fmt = (ms) => clock(ms);
 
   /* ---------- bosh ekran ---------- */
@@ -84,10 +88,9 @@
             icon("chev"))));
       }
     });
-    nodes.push(el("div", { class: "sec" }, "📜 Tarixiy xaritalar"));
     nodes.push(el("div", { class: "card", style: "opacity:.6" },
-      el("div", { class: "row" }, el("div", { style: "font-size:24px;width:34px;text-align:center;flex:none" }, "🏛"),
-        el("div", { class: "grow" }, el("b", {}, "Uch xonlik, Temuriylar, qadimgi davlatlar"), el("div", { class: "hint" }, "Darslik mavzulariga bog'langan")),
+      el("div", { class: "row" }, el("div", { style: "font-size:24px;width:34px;text-align:center;flex:none" }, "👑"),
+        el("div", { class: "grow" }, el("b", {}, "Davlatlar xaritasi"), el("div", { class: "hint" }, "Somoniylar, Qoraxoniylar, Xorazmshohlar, uch xonlik")),
         el("span", { class: "tag gold" }, "Tez orada"))));
     screen("🗺 Xarita o'yini", "Xaritada so'ralgan joyni toping. Birinchi urinishda topilganlari hisoblanadi.", toOrigin, ...nodes);
   }
@@ -98,6 +101,7 @@
     const m = el("div", { class: "modal", onclick: (e) => { if (e.target === m) close(); } },
       el("div", { class: "sheet" }, el("h2", {}, `${ICON[key] || "🗺"} ${set.title}`),
         el("div", { class: "hint" }, `${set.ids.length} ta joy. O'yinda vaqt va natija hisoblanadi, o'rganishda esa joyni bosib nomini ko'rasiz.`),
+        set.note ? el("div", { class: "hint", style: "margin-top:6px;color:var(--gold2)" }, "ℹ️ " + set.note) : null,
         el("button", { class: "btn", onclick: () => { close(); play(mapName, key, false); } }, icon("play"), "O'yinni boshlash"),
         el("button", { class: "btn alt", onclick: () => { close(); play(mapName, key, true); } }, "📖 O'rganish"),
         el("button", { class: "btn alt", onclick: close }, "Bekor qilish")));
@@ -109,9 +113,13 @@
     const isDots = !!set.dots;
     const base = { x: set.vb[0], y: set.vb[1], w: set.vb[2], h: set.vb[3] };
     const svg = sv("svg", { class: "xr" });
-    const gCtx = sv("g"), gIt = sv("g"), gDot = sv("g"), gLb = sv("g");
-    svg.append(gCtx, gIt, gDot, gLb);
+    const gCtx = sv("g"), gIt = sv("g"), gWat = sv("g"), gDot = sv("g"), gLb = sv("g");
+    svg.append(gCtx, gIt, gWat, gDot, gLb);
     if (data.ctx) gCtx.append(sv("path", { class: "ctx", d: data.ctx }));
+    /* tarixiy xaritada: suvlar, daryolar va hozirgi O'zbekiston chegarasi (bosilmaydi) */
+    if (data.water) gWat.append(sv("path", { class: "water", d: data.water }));
+    if (data.rivers) gWat.append(sv("path", { class: "riv", d: data.rivers }));
+    if (data.hl) gWat.append(sv("path", { class: "hl", d: data.hl }));
     const nodes = {}, dots = [];
     const want = new Set(set.ids);
     for (const it of data.items) {
@@ -252,7 +260,7 @@
       clearLabels() { gLb.replaceChildren(); },
       say(text, kind) {
         say.textContent = text; say.className = "xr-say on" + (kind ? " " + kind : "");
-        clearTimeout(sayT); sayT = setTimeout(() => (say.className = "xr-say"), 1800);
+        clearTimeout(sayT); sayT = setTimeout(() => (say.className = "xr-say"), Math.max(1800, text.length * 55));
       },
       focus(id) {
         const n = (nodes[id] || [])[0];
@@ -275,10 +283,11 @@
     let data;
     try { data = await loadMap(mapName); } catch (e) { toast(e.message); return hub(); }
     const set = data.sets.find((s) => s.key === key);
-    const names = {};
-    for (const it of set.dots ? data.dots : data.items) names[it.id] = it.name;
-    Object.assign(G, { mapName, key, learn, set, names, order: shuffle(set.ids.slice()), i: 0, tries: 0,
-      first: 0, missed: [], start: Date.now(), done: false });
+    const names = {}, info = {};
+    for (const it of set.dots ? data.dots : data.items) { names[it.id] = it.name; if (it.info) info[it.id] = it.info; }
+    Object.assign(G, { mapName, key, learn, set, names, info, order: shuffle(set.ids.slice()), i: 0, tries: 0,
+      first: 0, missed: [], start: Date.now(), done: false, doneIds: new Set() });
+    const hlNote = data.hl ? el("span", {}, el("i", { style: "background:none;border:1.5px dashed #f5c04e" }), "hozirgi O'zbekiston chegarasi") : null;
 
     const ask = el("div", { class: "xr-ask" });
     const prog = el("div", { class: "pbar", style: "margin-top:10px" }, el("i", { style: "width:0%" }));
@@ -295,8 +304,9 @@
       learn ? null : prog,
       learn ? el("div", { class: "xr-ask" }, el("div", { class: "grow" }, el("small", {}, "📖 O'rganish"), el("b", {}, "Joyni bosing — nomi chiqadi"))) : ask,
       map.wrap,
+      learn ? el("div", { class: "xr-legend" }, hlNote) : null,
       learn ? el("div", { class: "nav" }, el("button", { class: "btn", onclick: () => play(mapName, key, false) }, icon("play"), "Endi o'yinni boshlash"))
-        : el("div", { class: "xr-legend" },
+        : el("div", { class: "xr-legend" }, hlNote,
           el("span", {}, el("i", { style: "background:#2fd38c" }), "1-urinishda"),
           el("span", {}, el("i", { style: "background:#c9d94a" }), "2-urinishda"),
           el("span", {}, el("i", { style: "background:#ffb84a" }), "3-urinishda"),
@@ -323,19 +333,20 @@
     for (const k of Object.keys(m.nodes)) m.mark(k, null);
     m.mark(id, "learn");
     m.label(id, G.names[id]);
+    if (G.info[id]) m.say(G.info[id]);
     haptic("light");
   }
 
   function onTap(id) {
     if (G.done) return;
     const m = G.map, target = G.order[G.i];
-    const doneIds = G.doneIds || (G.doneIds = new Set());
+    const doneIds = G.doneIds;
     if (doneIds.has(id)) { m.say(G.names[id]); return; }
     if (id === target) {
       G.tries === 0 && G.first++;
       m.mark(id, ["ok1", "ok2", "ok3"][G.tries]);
       notify("success");
-      m.say("✓ " + G.names[id], "good");
+      m.say("✓ " + G.names[id] + (G.info[id] ? " — " + G.info[id] : ""), "good");
       return next();
     }
     G.tries++;

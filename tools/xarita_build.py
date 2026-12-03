@@ -2,7 +2,8 @@
 
 Manba: Natural Earth (public domain) — https://www.naturalearthdata.com
   ne_50m_admin_0_countries.geojson, ne_10m_admin_1_states_provinces.geojson
-Natija: app/assets/xarita/dunyo.json, app/assets/xarita/uzb.json
+  ne_10m_rivers_lake_centerlines.geojson, ne_10m_lakes.geojson, ne_10m_lakes_historic.geojson
+Natija: app/assets/xarita/dunyo.json, uzb.json, tarix.json
 
 Ishlatish: python tools/xarita_build.py <manba_papka>
 """
@@ -14,7 +15,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from xarita_nomlar import DAVLATLAR, QOSHILADI, SHAHARLAR, VILOYATLAR  # noqa: E402
+from xarita_nomlar import (DAVLATLAR, QOSHILADI, SHAHARLAR, TARIX_SHAHARLAR, TARIX_VILOYATLAR,  # noqa: E402
+                           VILOYATLAR)
 
 OUT = Path(__file__).resolve().parent.parent / "app" / "assets" / "xarita"
 
@@ -186,8 +188,97 @@ def build_uzb(src: Path):
     print("uzb:", len(items), "hudud,", len(dots), "shahar", (OUT / "uzb.json").stat().st_size // 1024, "KB")
 
 
+def line_path(geom, proj, tr, tol):
+    lines = geom["coordinates"] if geom["type"] == "MultiLineString" else [geom["coordinates"]]
+    out = []
+    for ln in lines:
+        pts = dp([tr(*proj(lon, lat)) for lon, lat in ln], tol)
+        if len(pts) >= 2:
+            out.append("M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in pts))
+    return "".join(out)
+
+
+RIVERS = {"Syr Darya", "Amu Darya", "Naryn", "Zarafshon", "Panj", "Ile", "Harirud", "Atrek"}
+
+
+def chaikin(ring, n=2):
+    """Yopiq chiziqni silliqlash (qo'lda chizilgan burchaklar yumshoq bo'lsin)."""
+    for _ in range(n):
+        out = []
+        for i in range(len(ring)):
+            (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % len(ring)]
+            out += [(0.75 * x0 + 0.25 * x1, 0.75 * y0 + 0.25 * y1), (0.25 * x0 + 0.75 * x1, 0.25 * y0 + 0.75 * y1)]
+        ring = out
+    return ring
+
+
+def build_tarix(src: Path):
+    """IV–XIII asrlar: tarixiy viloyatlar (taxminiy) va shaharlar, daryolar, eski Orol."""
+    proj = make_plain(40.0)
+    lo0, lo1, la0, la1 = 52.5, 80.5, 33.0, 46.6
+    W = 1000
+    tr, H = fit(proj, lo0, lo1, la0, la1, W)
+
+    def inside(geom):
+        xs, ys = [], []
+
+        def walk(c):
+            if not c:
+                return
+            if isinstance(c[0], (int, float)):
+                xs.append(c[0]); ys.append(c[1])
+            else:
+                for x in c:
+                    walk(x)
+        walk(geom["coordinates"])
+        return xs and max(xs) > lo0 and min(xs) < lo1 and max(ys) > la0 and min(ys) < la1
+
+    world = json.load(open(src / "ne_50m_admin_0_countries.geojson"))["features"]
+    ctx, hl = [], ""
+    for f in world:
+        if not inside(f["geometry"]):
+            continue
+        d = path(f["geometry"], proj, tr, 0.35, 1)
+        ctx.append(d)
+        if f["properties"]["ADM0_A3"] == "UZB":
+            hl = d
+    water = []
+    for f in json.load(open(src / "ne_10m_lakes_historic.geojson"))["features"]:
+        if f["properties"].get("name") == "Aral Sea":
+            water.append(path(f["geometry"], proj, tr, 0.35, 1))
+    for f in json.load(open(src / "ne_10m_lakes.geojson"))["features"]:
+        if f["properties"].get("name") in ("Issyk-Kul", "Lake Balkhash", "Sarygamysh Köli") and inside(f["geometry"]):
+            water.append(path(f["geometry"], proj, tr, 0.35, 1))
+    rivers = []
+    for f in json.load(open(src / "ne_10m_rivers_lake_centerlines.geojson"))["features"]:
+        g = f["geometry"]
+        if g and (f["properties"].get("name") or "").replace("  ", " ") in RIVERS and inside(g):
+            rivers.append(line_path(g, proj, tr, 0.4))
+    items = []
+    for i, (name, info, ring) in enumerate(TARIX_VILOYATLAR):
+        pts = [tr(*proj(lon, lat)) for lon, lat in ring]
+        cx = sum(p[0] for p in pts) / len(pts); cy = sum(p[1] for p in pts) / len(pts)
+        pts = chaikin(pts)
+        items.append({"id": f"t{i}", "name": name, "info": info, "lx": round(cx, 1), "ly": round(cy, 1),
+                      "d": "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in pts) + "Z"})
+    dots = []
+    for i, (name, info, lon, lat) in enumerate(TARIX_SHAHARLAR):
+        x, y = tr(*proj(lon, lat))
+        dots.append({"id": f"s{i}", "name": name, "info": info, "x": round(x, 1), "y": round(y, 1)})
+    note = "Chegaralar taxminiy, darslikdagi tavsif asosida chizilgan."
+    data = {"w": W, "h": H, "ctx": "".join(ctx), "hl": hl, "water": "".join(water), "rivers": "".join(rivers),
+            "items": items, "dots": dots,
+            "sets": [{"key": "tviloyat", "title": "Tarixiy viloyatlar (IV–XIII asrlar)", "vb": [0, 0, W, H], "zoom": 1,
+                      "note": note, "ids": [i["id"] for i in items]},
+                     {"key": "tshahar", "title": "Tarixiy shaharlar (IV–XIII asrlar)", "vb": [0, 0, W, H], "zoom": 1,
+                      "dots": True, "note": "Shaharning hozirgi joyi o'rganish rejimida ko'rsatiladi.", "ids": [d["id"] for d in dots]}]}
+    (OUT / "tarix.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print("tarix:", len(items), "viloyat,", len(dots), "shahar", (OUT / "tarix.json").stat().st_size // 1024, "KB")
+
+
 if __name__ == "__main__":
     src = Path(sys.argv[1])
     OUT.mkdir(parents=True, exist_ok=True)
     build_world(src)
     build_uzb(src)
+    build_tarix(src)

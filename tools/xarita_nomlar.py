@@ -79,3 +79,57 @@ SHAHARLAR = [
     ("Denov", 67.8872, 38.2772), ("Mo'ynoq", 59.0214, 43.7683), ("Qo'ng'irot", 58.9000, 43.0704),
     ("Marg'ilon", 71.7246, 40.4724),
 ]
+
+# ---------- Tarixiy xarita: IV–XIII asrlar (7-sinf O'zbekiston tarixi darsligi asosida) ----------
+# Chegaralar TAXMINIY: darslikdagi tavsif (daryolar, tog'lar) bo'yicha soddalashtirib chizilgan.
+# (nomi, izoh, [(uzunlik, kenglik), ...])
+TARIX_VILOYATLAR = [
+    ("Xorazm", "Amudaryoning quyi oqimi. Shaharlari: Kat, Gurganj, Xiva",
+     [(58.5, 43.6), (59.5, 43.9), (60.6, 43.6), (61.6, 42.4), (61.9, 41.3), (61.2, 40.8), (60.2, 40.9), (59.2, 41.4), (58.6, 42.3)]),
+    ("Sug'd", "Zarafshon va Qashqadaryo vohalari: Samarqand, Buxoro, Kesh",
+     [(63.5, 39.6), (63.8, 40.1), (64.6, 40.35), (65.6, 40.3), (66.6, 40.2), (67.4, 40.0), (68.0, 39.6), (67.6, 39.2),
+      (67.2, 38.85), (66.6, 38.6), (65.6, 38.5), (64.9, 38.7), (64.3, 39.1)]),
+    ("Ustrushona", "Sug'd bilan Farg'ona oralig'idagi hudud",
+     [(67.4, 40.0), (68.0, 40.6), (68.8, 40.6), (69.4, 40.3), (69.6, 39.9), (69.3, 39.5), (68.5, 39.3), (68.0, 39.6)]),
+    ("Choch", "Toshkent vohasi: Chirchiq va Ohangaron havzalari",
+     [(68.7, 40.9), (68.8, 41.5), (69.5, 42.1), (70.2, 41.9), (70.4, 41.3), (70.1, 40.85), (69.6, 40.65)]),
+    ("Farg'ona", "Farg'ona vodiysi. Shaharlari: Koson, Axsikat, Quva",
+     [(69.9, 40.3), (70.4, 40.95), (71.2, 41.25), (72.2, 41.5), (73.0, 41.4), (73.6, 40.9), (73.3, 40.4), (72.4, 40.0),
+      (71.3, 39.9), (70.5, 40.0)]),
+    ("Toxariston", "Shimolda Hisor tog'lari, janubda Hindikush. Poytaxti Balx",
+     [(65.2, 37.8), (65.4, 37.9), (66.2, 38.3), (66.6, 38.55), (67.2, 38.8), (67.6, 39.15), (68.5, 39.1), (69.4, 39.05),
+      (70.6, 38.9), (71.5, 38.4), (71.4, 37.3), (70.9, 36.3), (69.8, 35.6), (68.0, 35.2), (66.0, 35.3), (64.2, 35.4),
+      (63.4, 35.9), (64.0, 36.8), (64.6, 37.4)]),
+    ("Xuroson", "Marv, Nishopur va Hirot shaharlari joylashgan o'lka",
+     [(55.8, 35.0), (56.4, 37.3), (58.3, 38.3), (60.4, 38.2), (61.5, 38.7), (62.6, 39.4), (63.6, 39.0), (64.5, 38.3),
+      (65.2, 37.8), (64.6, 37.4), (64.0, 36.8), (63.4, 35.9), (62.8, 34.6), (60.5, 33.6), (57.5, 33.8)]),
+    ("Yettisuv", "Balxash ko'lidan janubdagi o'lka. Bolasog'un shahri shu yerda",
+     [(73.0, 42.6), (74.5, 43.4), (76.0, 44.6), (78.5, 45.5), (80.0, 45.0), (80.0, 42.8), (78.5, 42.2), (76.5, 42.2), (74.5, 42.3)]),
+]
+
+# (nomi, izoh, uzunlik, kenglik)
+TARIX_SHAHARLAR = [
+    ("Samarqand", "Sug'dning poytaxti, qadimgi qismi — Afrosiyob", 66.98, 39.67),
+    ("Buxoro", "Sug'd, Zarafshon vohasi", 64.42, 39.77),
+    ("Panjikent", "Hozirgi Tojikiston", 67.61, 39.49),
+    ("Kesh", "Hozirgi Shahrisabz", 66.83, 39.06),
+    ("Nasaf", "Hozirgi Qarshi", 65.80, 38.87),
+    ("Termiz", "Hozirgi Surxondaryo viloyati", 67.27, 37.23),
+    ("Balx", "Toxariston poytaxti, hozirgi Afg'oniston", 66.90, 36.76),
+    ("Marv", "Xuroson, hozirgi Turkmaniston", 61.84, 37.66),
+    ("Nishopur", "Xuroson, hozirgi Eron", 58.80, 36.21),
+    ("Hirot", "Xuroson, hozirgi Afg'oniston", 62.20, 34.35),
+    ("Amul", "Amudaryo bo'yida, hozirgi Turkmanobod", 63.58, 39.08),
+    ("Kat", "Xorazm, hozirgi Beruniy shahri yonida", 60.75, 41.69),
+    ("Gurganj", "Xorazm, hozirgi Ko'hna Urganch", 59.15, 42.33),
+    ("Xiva", "Xorazm", 60.36, 41.38),
+    ("Binkat", "Choch poytaxti, hozirgi Toshkent", 69.27, 41.31),
+    ("Isfijob", "Hozirgi Sayram (Qozog'iston)", 69.77, 42.30),
+    ("O'tror", "Forob, hozirgi Qozog'iston", 68.30, 42.85),
+    ("Taroz", "Hozirgi Qozog'iston", 71.37, 42.90),
+    ("Axsikat", "Farg'ona, hozirgi Namangan viloyati", 71.53, 40.88),
+    ("Quva", "Farg'ona, hozirgi Farg'ona viloyati", 72.08, 40.52),
+    ("O'zgand", "Farg'ona sharqi, hozirgi Qirg'iziston", 73.30, 40.77),
+    ("Bolasog'un", "Yettisuv, hozirgi Qirg'iziston", 75.25, 42.75),
+    ("G'azna", "Hozirgi Afg'oniston", 68.42, 33.55),
+]
