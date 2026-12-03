@@ -198,3 +198,83 @@ DAVLAT_HUDUDLARI = [
       (76.5, 40.5), (77.8, 41.3), (78.4, 42.2), (76.5, 42.9), (74.5, 43.2), (72.0, 43.4), (70.0, 43.6), (68.5, 44.1),
       (67.0, 44.8), (65.8, 45.3), (64.9, 45.2), (65.3, 44.4), (66.5, 43.4), (67.5, 42.2), (68.0, 41.3), (67.8, 40.6)]),
 ]
+
+# ---------- Qo'shimcha ma'lumot (o'rganish rejimida va to'g'ri javobdan keyin ko'rsatiladi) ----------
+# Davlatlar poytaxti. Isroil va Falastin poytaxti bahsli bo'lgani uchun berilmagan.
+POYTAXTLAR = {
+    "UZB": "Toshkent", "KAZ": "Astana", "KGZ": "Bishkek", "TJK": "Dushanbe", "TKM": "Ashxobod", "AFG": "Kobul",
+    "IRN": "Tehron", "PAK": "Islomobod", "IND": "Nyu-Dehli", "CHN": "Pekin", "MNG": "Ulan-Bator", "RUS": "Moskva",
+    "JPN": "Tokio", "KOR": "Seul", "PRK": "Pxenyan", "VNM": "Xanoy", "LAO": "Vyentyan", "KHM": "Pnompen",
+    "THA": "Bangkok", "MMR": "Neypyido", "BGD": "Dakka", "NPL": "Katmandu", "BTN": "Thimpxu",
+    "LKA": "Shri-Jayavardenepura-Kotte", "MYS": "Kuala-Lumpur", "SGP": "Singapur", "IDN": "Jakarta",
+    "PHL": "Manila", "BRN": "Bandar-Seri-Begavan", "TLS": "Dili", "TUR": "Anqara", "SYR": "Damashq",
+    "IRQ": "Bag'dod", "SAU": "Ar-Riyod", "YEM": "San'o", "OMN": "Masqat", "ARE": "Abu-Dabi", "QAT": "Doha",
+    "BHR": "Manama", "KWT": "Quvayt", "JOR": "Ammon", "LBN": "Bayrut", "CYP": "Nikosiya", "GEO": "Tbilisi",
+    "ARM": "Yerevan", "AZE": "Boku", "MDV": "Male",
+    "GBR": "London", "IRL": "Dublin", "FRA": "Parij", "ESP": "Madrid", "PRT": "Lissabon", "DEU": "Berlin",
+    "ITA": "Rim", "NLD": "Amsterdam", "BEL": "Bryussel", "LUX": "Lyuksemburg", "CHE": "Bern", "AUT": "Vena",
+    "POL": "Varshava", "CZE": "Praga", "SVK": "Bratislava", "HUN": "Budapesht", "ROU": "Buxarest",
+    "BGR": "Sofiya", "GRC": "Afina", "SRB": "Belgrad", "HRV": "Zagreb", "SVN": "Lyublyana", "BIH": "Sarayevo",
+    "MNE": "Podgoritsa", "MKD": "Skopye", "ALB": "Tirana", "UKR": "Kiyev", "BLR": "Minsk", "MDA": "Kishinyov",
+    "LTU": "Vilnyus", "LVA": "Riga", "EST": "Tallin", "FIN": "Xelsinki", "SWE": "Stokgolm", "NOR": "Oslo",
+    "DNK": "Kopengagen", "ISL": "Reykyavik", "MLT": "Valletta", "AND": "Andorra-la-Velya", "MCO": "Monako",
+    "SMR": "San-Marino", "LIE": "Vaduts", "VAT": "Vatikan",
+    "EGY": "Qohira", "LBY": "Tripoli", "TUN": "Tunis", "DZA": "Jazoir", "MAR": "Rabot", "SDN": "Xartum",
+    "SDS": "Juba", "ETH": "Addis-Abeba", "ERI": "Asmera", "DJI": "Jibuti", "SOM": "Mogadisho", "KEN": "Nayrobi",
+    "UGA": "Kampala", "TZA": "Dodoma", "RWA": "Kigali", "BDI": "Gitega", "COD": "Kinshasa", "COG": "Brazzavil",
+    "GAB": "Librevil", "GNQ": "Malabo", "CMR": "Yaunde", "CAF": "Bangi", "TCD": "Njamena", "NER": "Niamey",
+    "NGA": "Abuja", "BEN": "Porto-Novo", "TGO": "Lome", "GHA": "Akkra", "CIV": "Yamusukro", "BFA": "Uagadugu",
+    "MLI": "Bamako", "MRT": "Nuakshot", "SEN": "Dakar", "GMB": "Banjul", "GNB": "Bisau", "GIN": "Konakri",
+    "SLE": "Fritaun", "LBR": "Monroviya", "AGO": "Luanda", "ZMB": "Lusaka", "ZWE": "Xarare", "MWI": "Lilongve",
+    "MOZ": "Maputu", "NAM": "Vindxuk", "BWA": "Gaborone", "ZAF": "Pretoriya", "LSO": "Maseru", "SWZ": "Mbabane",
+    "MDG": "Antananarivu", "COM": "Moroni", "MUS": "Port-Lui", "SYC": "Viktoriya", "CPV": "Praya",
+    "STP": "San-Tome",
+    "USA": "Vashington", "CAN": "Ottava", "MEX": "Mexiko", "GTM": "Gvatemala", "BLZ": "Belmopan",
+    "HND": "Tegusigalpa", "SLV": "San-Salvador", "NIC": "Managua", "CRI": "San-Xose", "PAN": "Panama",
+    "CUB": "Gavana", "JAM": "Kingston", "HTI": "Port-o-Prens", "DOM": "Santo-Domingo", "BHS": "Nassau",
+    "TTO": "Port-of-Speyn", "BRB": "Bridjtaun", "DMA": "Rozo", "GRD": "Sent-Jorjes", "LCA": "Kastri",
+    "VCT": "Kingstaun", "KNA": "Basster", "ATG": "Sent-Jons",
+    "BRA": "Braziliya", "ARG": "Buenos-Ayres", "CHL": "Santyago", "PER": "Lima", "COL": "Bogota",
+    "VEN": "Karakas", "ECU": "Kito", "BOL": "Sukre", "PRY": "Asunson", "URY": "Montevideo", "GUY": "Jorjtaun",
+    "SUR": "Paramaribo",
+    "AUS": "Kanberra", "NZL": "Vellington", "PNG": "Port-Morsbi", "FJI": "Suva", "SLB": "Xoniara",
+    "VUT": "Port-Vila", "WSM": "Apia", "TON": "Nukualofa", "KIR": "Janubiy Tarava", "FSM": "Palikir",
+    "MHL": "Majuro", "PLW": "Ngerulmud", "NRU": "Yaren", "TUV": "Funafuti",
+}
+
+# Viloyatlar markazi
+VILOYAT_MARKAZI = {
+    "UZ-QR": "Poytaxti: Nukus", "UZ-AN": "Markazi: Andijon", "UZ-BU": "Markazi: Buxoro", "UZ-FA": "Markazi: Farg'ona",
+    "UZ-JI": "Markazi: Jizzax", "UZ-XO": "Markazi: Urganch", "UZ-NG": "Markazi: Namangan", "UZ-NW": "Markazi: Navoiy",
+    "UZ-QA": "Markazi: Qarshi", "UZ-SA": "Markazi: Samarqand", "UZ-SI": "Markazi: Guliston", "UZ-SU": "Markazi: Termiz",
+    "UZ-TO": "Markazi: Nurafshon", "UZ-TK": "O'zbekiston poytaxti",
+}
+
+# ---------- Xaritadagi tabiiy joy nomlari (bosilmaydi, faqat mo'ljal uchun) ----------
+# (nomi, uzunlik, kenglik, turi): sea — dengiz/ko'l, des — cho'l, mtn — tog', riv — daryo
+GEO_UZB = [
+    ("Qizilqum", 63.4, 42.0, "des"), ("Qoraqum", 60.3, 39.4, "des"), ("Ustyurt", 56.9, 43.5, "des"),
+    ("Orolqum", 60.4, 44.6, "des"), ("Orol dengizi", 58.7, 45.55, "sea"), ("Sariqamish", 57.45, 41.4, "sea"),
+    ("Aydarko'l", 67.3, 41.25, "sea"), ("Nurota tog'lari", 66.2, 40.62, "mtn"), ("Turkiston tizmasi", 69.4, 39.55, "mtn"),
+    ("Chotqol tizmasi", 70.75, 41.75, "mtn"), ("Pomir", 72.9, 38.3, "mtn"), ("Hisor tizmasi", 68.2, 38.75, "mtn"),
+    ("Amudaryo", 62.75, 40.2, "riv"), ("Sirdaryo", 67.05, 44.05, "riv"), ("Zarafshon", 65.55, 39.62, "riv"),
+]
+GEO_TARIX = [
+    ("Qizilqum", 63.8, 42.4, "des"), ("Qoraqum", 59.8, 39.3, "des"), ("Ustyurt", 56.3, 43.6, "des"),
+    ("Orol dengizi", 60.0, 45.2, "sea"), ("Kaspiy dengizi", 53.0, 40.0, "sea"), ("Issiqko'l", 77.3, 42.15, "sea"),
+    ("Balxash", 75.3, 46.25, "sea"), ("Pomir", 73.4, 38.1, "mtn"), ("Tyan-Shan", 76.8, 41.3, "mtn"),
+    ("Hindikush", 69.4, 35.3, "mtn"), ("Kopetdog'", 57.7, 38.2, "mtn"),
+    ("Amudaryo", 62.75, 40.2, "riv"), ("Sirdaryo", 67.0, 44.05, "riv"),
+]
+GEO_DAVLAT = [
+    ("Kaspiy dengizi", 50.8, 42.3, "sea"), ("Orol dengizi", 60.0, 45.2, "sea"), ("Fors ko'rfazi", 51.2, 27.3, "sea"),
+    ("Arab dengizi", 63.5, 23.3, "sea"), ("Qora dengiz", 35.8, 43.0, "sea"), ("Balxash", 74.6, 46.9, "sea"),
+    ("Qizilqum", 63.8, 42.4, "des"), ("Qoraqum", 59.8, 39.3, "des"), ("Taklamakon", 82.8, 38.9, "des"),
+    ("Pomir", 73.4, 38.1, "mtn"), ("Tyan-Shan", 80.5, 42.3, "mtn"), ("Hindikush", 69.4, 35.3, "mtn"),
+    ("Himolay", 82.5, 29.4, "mtn"), ("Tibet", 87.5, 33.3, "mtn"), ("Kavkaz", 44.0, 42.9, "mtn"),
+]
+GEO_DUNYO = [
+    ("Tinch okeani", -140.0, 8.0, "ocean"), ("Tinch okeani", 168.0, 12.0, "ocean"), ("Atlantika okeani", -38.0, 28.0, "ocean"),
+    ("Hind okeani", 78.0, -18.0, "ocean"), ("Shimoliy Muz okeani", 35.0, 79.0, "ocean"), ("Janubiy okean", 20.0, -54.0, "ocean"),
+    ("O'rta Yer dengizi", 18.5, 34.3, "sea"), ("Kaspiy", 50.8, 42.0, "sea"),
+]
