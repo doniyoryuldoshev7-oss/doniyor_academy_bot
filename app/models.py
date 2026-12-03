@@ -529,3 +529,18 @@ class MapScore(Base):
     pct: Mapped[int] = mapped_column(Integer)
     ms: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class MapWeak(Base):
+    """Xarita o'yini: o'quvchi qiynalgan joylar («Qiyin joylarim» mashqi uchun).
+
+    lvl: adashsa ko'tariladi (topa olmasa +2, 2–3-urinishda +1), birinchi urinishda topsa 1 ga tushadi; 0 — o'zlashtirilgan."""
+
+    __tablename__ = "map_weak"
+    __table_args__ = (UniqueConstraint("user_id", "set_key", "place", name="uq_map_weak"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    set_key: Mapped[str] = mapped_column(String(40))
+    place: Mapped[str] = mapped_column(String(16))
+    lvl: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
