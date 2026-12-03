@@ -18,7 +18,7 @@ from .models import MapScore
 
 log = logging.getLogger(__name__)
 MAP_DIR = Path(__file__).parent / "assets" / "xarita"
-MAPS = ("uzb", "dunyo", "tarix")
+MAPS = ("uzb", "dunyo", "tarix", "davlat")
 
 
 def _err(message: str, status: int = 400):

@@ -45,6 +45,12 @@
         padding:7px 14px; border-radius:16px; font-size:13.5px; font-weight:700; width:max-content; max-width:92%; text-align:center;
         pointer-events:none; opacity:0; transition:opacity .2s; }
       .xr-say.on { opacity:1; } .xr-say.bad { color:#ffd0d4; border-color:#ff6b7866; } .xr-say.good { color:#c8f5e0; border-color:#2fd38c66; }
+      .xr-era { display:none; position:absolute; right:10px; bottom:10px; background:#f5c04e; color:#3a2600; font-weight:800;
+        font-size:13px; padding:6px 12px; border-radius:99px; pointer-events:none; box-shadow:0 4px 14px #0008; }
+      .xr-eras { display:flex; gap:6px; overflow-x:auto; margin-top:8px; padding-bottom:2px; }
+      .xr-eras button { flex:none; border:1px solid var(--line2); background:#ffffff0a; color:var(--t); border-radius:99px; padding:7px 12px;
+        font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+      .xr-eras button.on { background:#f5c04e22; border-color:#f5c04e88; color:var(--gold); }
       .xr-legend { display:flex; flex-wrap:wrap; gap:6px 12px; margin:10px 0 0; font-size:12px; color:var(--h); }
       .xr-legend i { display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:5px; vertical-align:-1px; }`;
     document.head.append(st);
@@ -56,12 +62,13 @@
     if (!MAPS[name]) MAPS[name] = await api(`/api/x/map/${name}`);
     return MAPS[name];
   }
+  /* [sarlavha, [[xarita fayli, to'plam], ...]] */
   const GROUPS = [
-    ["🇺🇿 O'zbekiston", "uzb", ["viloyat", "shahar"]],
-    ["🌍 Dunyo", "dunyo", ["markaziy", "osiyo", "yevropa", "afrika", "shamerika", "jamerika", "okeaniya", "dunyo"]],
-    ["📜 Tarixiy xaritalar", "tarix", ["tviloyat", "tshahar"]],
+    ["🇺🇿 O'zbekiston", [["uzb", "viloyat"], ["uzb", "shahar"]]],
+    ["🌍 Dunyo", ["markaziy", "osiyo", "yevropa", "afrika", "shamerika", "jamerika", "okeaniya", "dunyo"].map((k) => ["dunyo", k])],
+    ["📜 Tarixiy xaritalar", [["tarix", "tviloyat"], ["tarix", "tshahar"], ["davlat", "davlat"]]],
   ];
-  const ICON = { viloyat: "🗺", shahar: "🏙", markaziy: "🏔", osiyo: "🌏", yevropa: "🏰", afrika: "🌍", shamerika: "🗽", jamerika: "🌎", okeaniya: "🏝", dunyo: "🌐", tviloyat: "🏛", tshahar: "🏺" };
+  const ICON = { viloyat: "🗺", shahar: "🏙", markaziy: "🏔", osiyo: "🌏", yevropa: "🏰", afrika: "🌍", shamerika: "🗽", jamerika: "🌎", okeaniya: "🏝", dunyo: "🌐", tviloyat: "🏛", tshahar: "🏺", davlat: "👑" };
   const fmt = (ms) => clock(ms);
 
   /* ---------- bosh ekran ---------- */
@@ -70,28 +77,26 @@
     wait();
     let maps, best = {};
     try {
-      maps = await Promise.all(GROUPS.map(([, m]) => loadMap(m)));
+      const files = [...new Set(GROUPS.flatMap(([, list]) => list.map(([m]) => m)))];
+      await Promise.all(files.map(loadMap));
+      maps = true;
       best = (await api("/api/x/best")).best || {};
     } catch (e) { toast(e.message); if (!maps) return toOrigin(); }
     const nodes = [];
-    GROUPS.forEach(([title, , keys], gi) => {
+    GROUPS.forEach(([title, list]) => {
       nodes.push(el("div", { class: "sec" }, title));
-      for (const key of keys) {
-        const set = maps[gi].sets.find((s) => s.key === key);
+      for (const [file, key] of list) {
+        const set = MAPS[file] && MAPS[file].sets.find((s) => s.key === key);
         if (!set) continue;
         const b = best[key];
-        nodes.push(el("div", { class: "card tap", onclick: () => choose(GROUPS[gi][1], key) },
+        nodes.push(el("div", { class: "card tap", onclick: () => choose(file, key) },
           el("div", { class: "row" },
             el("div", { style: "font-size:24px;width:34px;text-align:center;flex:none" }, ICON[key] || "🗺"),
-            el("div", { class: "grow" }, el("b", {}, set.title), el("div", { class: "hint" }, `${set.ids.length} ta joy`)),
+            el("div", { class: "grow" }, el("b", {}, set.title), el("div", { class: "hint" }, set.eras ? `${set.ids.length} ta davlat, ${MAPS[file].eras.length} ta davr` : `${set.ids.length} ta joy`)),
             b === undefined ? el("span", { class: "tag" }, "Yangi") : el("b", { style: `color:${pc(b)}` }, `${b}%`),
             icon("chev"))));
       }
     });
-    nodes.push(el("div", { class: "card", style: "opacity:.6" },
-      el("div", { class: "row" }, el("div", { style: "font-size:24px;width:34px;text-align:center;flex:none" }, "👑"),
-        el("div", { class: "grow" }, el("b", {}, "Davlatlar xaritasi"), el("div", { class: "hint" }, "Somoniylar, Qoraxoniylar, Xorazmshohlar, uch xonlik")),
-        el("span", { class: "tag gold" }, "Tez orada"))));
     screen("🗺 Xarita o'yini", "Xaritada so'ralgan joyni toping. Birinchi urinishda topilganlari hisoblanadi.", toOrigin, ...nodes);
   }
 
@@ -111,7 +116,8 @@
   /* ---------- xarita chizish va surish/kattalashtirish ---------- */
   function buildMap(data, set, onTap) {
     const isDots = !!set.dots;
-    const base = { x: set.vb[0], y: set.vb[1], w: set.vb[2], h: set.vb[3] };
+    const toBox = (a) => ({ x: a[0], y: a[1], w: a[2], h: a[3] });
+    let base = toBox(set.vb);
     const svg = sv("svg", { class: "xr" });
     const gCtx = sv("g"), gIt = sv("g"), gWat = sv("g"), gDot = sv("g"), gLb = sv("g");
     svg.append(gCtx, gIt, gWat, gDot, gLb);
@@ -135,11 +141,12 @@
     }
     const wrap = el("div", { class: "xr-wrap" });
     const say = el("div", { class: "xr-say" });
+    const eraChip = el("div", { class: "xr-era" });
     let vb = Object.assign({}, base), tiny = [];
     const zoomBtns = el("div", { class: "xr-zoom" },
       el("button", { onclick: () => zoomAt(0.6) }, "+"), el("button", { onclick: () => zoomAt(1 / 0.6) }, "−"),
       el("button", { onclick: () => { fitBase(); apply(); }, style: "font-size:15px" }, "⤢"));
-    wrap.append(svg, say, zoomBtns);
+    wrap.append(svg, say, zoomBtns, eraChip);
 
     function fitBase() {
       const r = wrap.getBoundingClientRect();
@@ -262,6 +269,12 @@
         say.textContent = text; say.className = "xr-say on" + (kind ? " " + kind : "");
         clearTimeout(sayT); sayT = setTimeout(() => (say.className = "xr-say"), Math.max(1800, text.length * 55));
       },
+      /* davlatlar xaritasi: faqat shu davr davlatlari ko'rinadi */
+      showEra(era) {
+        for (const it of data.items) for (const n of nodes[it.id] || []) n.style.display = it.era === era.key ? "" : "none";
+        eraChip.textContent = "🕰 " + era.title; eraChip.style.display = "block";
+        base = toBox(era.vb); fitBase(); apply();
+      },
       focus(id) {
         const n = (nodes[id] || [])[0];
         if (!n) return;
@@ -285,7 +298,12 @@
     const set = data.sets.find((s) => s.key === key);
     const names = {}, info = {};
     for (const it of set.dots ? data.dots : data.items) { names[it.id] = it.name; if (it.info) info[it.id] = it.info; }
-    Object.assign(G, { mapName, key, learn, set, names, info, order: shuffle(set.ids.slice()), i: 0, tries: 0,
+    /* davlatlar xaritasi: savollar davrlar tartibida, har davr ichida aralash */
+    const eras = set.eras ? data.eras : null;
+    const eraOf = {};
+    if (eras) for (const it of data.items) eraOf[it.id] = eras.find((e) => e.key === it.era);
+    const order = eras ? eras.flatMap((e) => shuffle(set.ids.filter((id) => eraOf[id] === e))) : shuffle(set.ids.slice());
+    Object.assign(G, { mapName, key, learn, set, names, info, eraOf, order, i: 0, tries: 0, era: null,
       first: 0, missed: [], start: Date.now(), done: false, doneIds: new Set() });
     const hlNote = data.hl ? el("span", {}, el("i", { style: "background:none;border:1.5px dashed #f5c04e" }), "hozirgi O'zbekiston chegarasi") : null;
 
@@ -294,6 +312,10 @@
     const clk = el("span", { class: "timer" }, "00:00");
     const map = buildMap(data, set, learn ? onLearn : onTap);
     G.map = map;
+    const eraTabs = eras ? el("div", { class: "xr-eras" }, eras.map((e, k) => el("button", { class: k ? "" : "on", onclick: (ev) => {
+      for (const b of eraTabs.children) b.classList.toggle("on", b === ev.currentTarget);
+      map.clearLabels(); map.showEra(e);
+    } }, e.title))) : null;
     const quit = () => (learn || G.i === 0 ? hub() : confirmSheet("O'yindan chiqasizmi?", "Natija saqlanmaydi.", "Ha, chiqish", hub));
     backTo(quit);
     show({ focus: true },
@@ -303,6 +325,7 @@
         learn ? null : clk),
       learn ? null : prog,
       learn ? el("div", { class: "xr-ask" }, el("div", { class: "grow" }, el("small", {}, "📖 O'rganish"), el("b", {}, "Joyni bosing — nomi chiqadi"))) : ask,
+      learn && eras ? eraTabs : null,
       map.wrap,
       learn ? el("div", { class: "xr-legend" }, hlNote) : null,
       learn ? el("div", { class: "nav" }, el("button", { class: "btn", onclick: () => play(mapName, key, false) }, icon("play"), "Endi o'yinni boshlash"))
@@ -312,12 +335,16 @@
           el("span", {}, el("i", { style: "background:#ffb84a" }), "3-urinishda"),
           el("span", {}, el("i", { style: "background:#ff6b78" }), "topilmadi")));
     map.mount();
+    if (eras) map.showEra(eras[0]);
     if (learn) return;
     closing(true);
     const cnt = document.getElementById("xr-cnt");
     function render() {
       const id = G.order[G.i];
-      ask.replaceChildren(el("div", { class: "grow" }, el("small", {}, G.tries ? `Yana urinib ko'ring (${3 - G.tries} ta qoldi)` : "Toping:"), el("b", {}, names[id])));
+      const era = G.eraOf[id];
+      if (era && G.era !== era) { G.era = era; map.showEra(era); }
+      const lead = G.tries ? `Yana urinib ko'ring (${3 - G.tries} ta qoldi)` : era ? `Toping · ${era.title}:` : "Toping:";
+      ask.replaceChildren(el("div", { class: "grow" }, el("small", {}, lead), el("b", {}, names[id])));
       cnt.textContent = `${G.i} / ${G.order.length}`;
       prog.firstChild.style.width = `${G.i / G.order.length * 100}%`;
     }
@@ -390,7 +417,7 @@
     ];
     if (G.missed.length) {
       nodes.push(el("div", { class: "card" }, el("b", {}, "🔴 Topilmaganlar"),
-        el("div", { class: "hint pre", style: "margin-top:6px" }, G.missed.map((id) => G.names[id]).join(", "))));
+        el("div", { class: "hint pre", style: "margin-top:6px" }, G.missed.map((id) => G.names[id] + (G.eraOf[id] ? ` (${G.eraOf[id].title})` : "")).join(", "))));
     }
     nodes.push(el("button", { class: "btn", onclick: again }, icon("refresh"), "Qayta o'ynash"),
       el("button", { class: "btn alt", onclick: () => play(G.mapName, G.key, true) }, "📖 O'rganish"),

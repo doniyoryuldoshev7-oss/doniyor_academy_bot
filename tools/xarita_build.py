@@ -3,7 +3,7 @@
 Manba: Natural Earth (public domain) — https://www.naturalearthdata.com
   ne_50m_admin_0_countries.geojson, ne_10m_admin_1_states_provinces.geojson
   ne_10m_rivers_lake_centerlines.geojson, ne_10m_lakes.geojson, ne_10m_lakes_historic.geojson
-Natija: app/assets/xarita/dunyo.json, uzb.json, tarix.json
+Natija: app/assets/xarita/dunyo.json, uzb.json, tarix.json, davlat.json
 
 Ishlatish: python tools/xarita_build.py <manba_papka>
 """
@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from xarita_nomlar import (DAVLATLAR, QOSHILADI, SHAHARLAR, TARIX_SHAHARLAR, TARIX_VILOYATLAR,  # noqa: E402
+from xarita_nomlar import (DAVLAT_HUDUDLARI, DAVLATLAR, DAVRLAR, QOSHILADI, SHAHARLAR, TARIX_SHAHARLAR, TARIX_VILOYATLAR,  # noqa: E402
                            VILOYATLAR)
 
 OUT = Path(__file__).resolve().parent.parent / "app" / "assets" / "xarita"
@@ -276,9 +276,68 @@ def build_tarix(src: Path):
     print("tarix:", len(items), "viloyat,", len(dots), "shahar", (OUT / "tarix.json").stat().st_size // 1024, "KB")
 
 
+def build_davlat(src: Path):
+    """Davlatlar xaritasi: har davr alohida qatlam (bir davrda bir nechta davlat)."""
+    proj = make_plain(37.0)
+    lo0, lo1, la0, la1 = 33.0, 92.0, 22.5, 50.0
+    W = 1000
+    tr, H = fit(proj, lo0, lo1, la0, la1, W)
+    world = json.load(open(src / "ne_50m_admin_0_countries.geojson"))["features"]
+
+    def near(geom):
+        if geom["type"] in ("LineString", "MultiLineString"):
+            lines = geom["coordinates"] if geom["type"] == "MultiLineString" else [geom["coordinates"]]
+        else:
+            lines = rings_of(geom)
+        for ring in lines:
+            for lon, lat in ring[::5]:
+                if lo0 - 5 < lon < lo1 + 5 and la0 - 5 < lat < la1 + 5:
+                    return True
+        return False
+    ctx, hl = [], ""
+    for f in world:
+        if not near(f["geometry"]):
+            continue
+        d = path(f["geometry"], proj, tr, 0.35, 0.5)
+        ctx.append(d)
+        if f["properties"]["ADM0_A3"] == "UZB":
+            hl = d
+    water = []
+    for f in json.load(open(src / "ne_10m_lakes_historic.geojson"))["features"]:
+        if f["properties"].get("name") == "Aral Sea":
+            water.append(path(f["geometry"], proj, tr, 0.35, 0.5))
+    for f in json.load(open(src / "ne_10m_lakes.geojson"))["features"]:
+        if f["properties"].get("name") in ("Issyk-Kul", "Lake Balkhash"):
+            water.append(path(f["geometry"], proj, tr, 0.35, 0.5))
+    rivers = []
+    for f in json.load(open(src / "ne_10m_rivers_lake_centerlines.geojson"))["features"]:
+        g = f["geometry"]
+        if g and (f["properties"].get("name") or "").replace("  ", " ") in RIVERS | {"Indus", "Tigris", "Euphrates"} and near(g):
+            rivers.append(line_path(g, proj, tr, 0.4))
+    eras = []
+    for key, title, (a0, a1, b0, b1) in DAVRLAR:
+        x0, y0 = tr(*proj(a0, b1)); x1, y1 = tr(*proj(a1, b0))
+        eras.append({"key": key, "title": title, "vb": [round(x0, 1), round(y0, 1), round(x1 - x0, 1), round(y1 - y0, 1)]})
+    items = []
+    for i, (era, name, info, ring) in enumerate(DAVLAT_HUDUDLARI):
+        pts = [tr(*proj(lon, lat)) for lon, lat in ring]
+        cx = sum(p[0] for p in pts) / len(pts); cy = sum(p[1] for p in pts) / len(pts)
+        pts = chaikin(pts)
+        items.append({"id": f"d{i}", "era": era, "name": name, "info": info, "lx": round(cx, 1), "ly": round(cy, 1),
+                      "d": "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in pts) + "Z"})
+    data = {"w": W, "h": H, "ctx": "".join(ctx), "hl": hl, "water": "".join(water), "rivers": "".join(rivers),
+            "items": items, "eras": eras,
+            "sets": [{"key": "davlat", "title": "Davlatlar xaritasi (X–XIX asrlar)", "vb": eras[0]["vb"], "zoom": 1,
+                      "eras": True, "note": "Har savolda o'sha davr xaritasi chiqadi. Chegaralar taxminiy.",
+                      "ids": [i["id"] for i in items]}]}
+    (OUT / "davlat.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print("davlat:", len(items), "davlat,", len(eras), "davr", (OUT / "davlat.json").stat().st_size // 1024, "KB")
+
+
 if __name__ == "__main__":
     src = Path(sys.argv[1])
     OUT.mkdir(parents=True, exist_ok=True)
     build_world(src)
     build_uzb(src)
     build_tarix(src)
+    build_davlat(src)
