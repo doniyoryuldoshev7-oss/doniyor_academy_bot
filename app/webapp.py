@@ -701,5 +701,5 @@ async def api_stats(request: web.Request):
     return web.json_response({
         "users": int(users or 0), "tests": int(solved or 0), "exams": int(exams or 0),
         "channel": (os.environ.get("CHANNEL_URL") or "https://t.me/TARIX_MILLIY_SERTIFIKAT_A111").strip(),
-        "instagram": (os.environ.get("INSTAGRAM_URL") or "https://www.instagram.com/doniyoryuldoshev_1/").strip(),
+        "instagram": (os.environ.get("INSTAGRAM_URL") or "https://www.instagram.com/doniyor_yoldosh/").strip(),
     })
