@@ -171,6 +171,25 @@ def _clean_name(raw: str) -> tuple[str | None, str]:
     return " ".join(parts), ""
 
 
+def _loose_text(raw: str, limit: int = 60) -> str | None:
+    """Birinchi ro'yxatdan o'tish: o'quvchi xohlaganicha yozadi, faqat bo'sh/buyruq bo'lmasin."""
+    s = " ".join((raw or "").split())
+    if not s or s.startswith("/") or s.lower() in JUNK:
+        return None
+    return s[:limit]
+
+
+def stored_ok(user) -> bool:
+    """Bazadagi ism-familiya va guruh qat'iy tekshiruvdan o'tadimi (eslatma «Ha, to'g'ri» uchun)."""
+    words = (user.full_name or "").split()
+    if len(words) < 2:
+        return False
+    first, _ = _clean_name(words[0])
+    last, _ = _clean_name(" ".join(words[1:]))
+    group = " ".join((user.group_name or "").split())
+    return bool(first and last) and bool(group) and group.lower() not in JUNK
+
+
 def _mixed_script(s: str) -> bool:
     lat = any("a" <= ch.lower() <= "z" for ch in s)
     cyr = any("а" <= ch.lower() <= "я" or ch.lower() in "ёўқғҳ" for ch in s)
@@ -239,29 +258,41 @@ REJECT_BTN = {
 REJECT_TAIL = (
     "\n\nUstoz sizni tanib olishi uchun to'liq ma'lumotlaringiz kerak. "
     "Ismingiz va natijalaringizni reytingda boshqa o'quvchilar ko'ra olmaydi.\n\n"
-    "Iltimos, ma'lumotlaringizni to'g'rilab, qaytadan ro'yxatdan o'ting 👇"
+    "Iltimos, ismingiz, familiyangiz va guruhingizni to'g'ri kiriting 👇\n"
+    "Botdan foydalanishda davom etaverishingiz mumkin."
 )
 
 
 def _admin_kb(tid: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Tasdiqlash", callback_data=f"adm:approve_user:{tid}")],
         [InlineKeyboardButton(text="👥 Guruhga biriktirish", callback_data=f"rg:sg:{tid}")],
         [InlineKeyboardButton(text=REJECT_BTN["ism"], callback_data=f"rg:r:{tid}:ism"),
          InlineKeyboardButton(text=REJECT_BTN["fam"], callback_data=f"rg:r:{tid}:fam")],
         [InlineKeyboardButton(text=REJECT_BTN["alm"], callback_data=f"rg:r:{tid}:alm"),
          InlineKeyboardButton(text=REJECT_BTN["gur"], callback_data=f"rg:r:{tid}:gur")],
-        [InlineKeyboardButton(text="✍️ O'z so'zim bilan rad etish", callback_data=f"rg:rc:{tid}")],
+        [InlineKeyboardButton(text="✍️ O'z so'zim bilan so'rash", callback_data=f"rg:rc:{tid}")],
     ])
 
 
 # ---------------------------------------------------------------
 #  O'quvchi: ro'yxatdan o'tish
 # ---------------------------------------------------------------
-async def begin(message: Message, state: FSMContext) -> None:
+async def begin(message: Message, state: FSMContext, strict: bool = False) -> None:
+    """strict=False: birinchi ro'yxatdan o'tish, o'quvchi xohlaganicha yozadi.
+    strict=True: keyinroq to'g'rilash (eslatma yoki ustoz so'rovi), ism qat'iy tekshiriladi."""
     await ensure_schema()
     await state.clear()
     await state.set_state(Royxat.ism)
+    await state.update_data(strict=strict)
+    if strict:
+        await message.answer(
+            "✏️ <b>Ma'lumotlaringizni to'g'ri kiriting</b>\n\n"
+            "Ustoz sizni tanib olishi uchun ismingiz, familiyangiz va guruhingiz to'g'ri bo'lishi kerak. "
+            "Ismingiz va natijalaringizni reytingda boshqa o'quvchilar ko'ra olmaydi.\n\n"
+            "1️⃣ <b>Ismingizni</b> to'g'ri kiriting (masalan: <b>Sardor</b>):",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+        return
     await message.answer(
         "🎓 <b>Doniyor Academy</b>\n\n"
         "Botdan foydalanish uchun ro'yxatdan o'ting. Bu 4 ta qisqa qadam: "
@@ -274,6 +305,15 @@ async def begin(message: Message, state: FSMContext) -> None:
 
 
 async def on_ism(message: Message, state: FSMContext):
+    if not (await state.get_data()).get("strict"):
+        name = _loose_text(message.text or "")
+        if not name:
+            await message.answer("1️⃣ <b>Ismingizni</b> yozing (masalan: <b>Sardor</b>):")
+            return
+        await state.update_data(first_name=name)
+        await state.set_state(Royxat.familiya)
+        await message.answer("2️⃣ <b>Familiyangizni</b> kiriting (masalan: <b>Aliyev</b>):")
+        return
     name, why = _clean_name(message.text or "")
     if not name:
         await message.answer("❗ <b>Ismingizni kiritishda xatolik bor.</b>\n" + NAME_HELP.format(ex="Sardor"))
@@ -284,8 +324,16 @@ async def on_ism(message: Message, state: FSMContext):
 
 
 async def on_familiya(message: Message, state: FSMContext):
-    last, why = _clean_name(message.text or "")
     data = await state.get_data()
+    if not data.get("strict"):
+        last = _loose_text(message.text or "")
+        if not last:
+            await message.answer("2️⃣ <b>Familiyangizni</b> yozing (masalan: <b>Aliyev</b>):")
+            return
+        await state.update_data(last_name=last)
+        await _ask_group(message, state)
+        return
+    last, why = _clean_name(message.text or "")
     if not last:
         await message.answer("❗ <b>Familiyangizni kiritishda xatolik bor.</b>\n" + NAME_HELP.format(ex="Aliyev"))
         return
@@ -320,7 +368,7 @@ async def on_group_pick(c: CallbackQuery, state: FSMContext):
     await state.update_data(group_name=name, group_custom=False)
     await c.answer()
     await c.message.edit_text(f"3️⃣ Guruh: <b>{html.escape(name)}</b>")
-    await _ask_goal(c.message, state)
+    await _after_group(c.message, state, c.from_user)
 
 
 async def on_group_own(c: CallbackQuery, state: FSMContext):
@@ -331,11 +379,23 @@ async def on_group_own(c: CallbackQuery, state: FSMContext):
 
 async def on_group_typed(message: Message, state: FSMContext):
     raw = " ".join((message.text or "").split())
+    if not (await state.get_data()).get("strict") and raw and len(raw) > 40:
+        raw = raw[:40]
     if not raw or raw.startswith("/") or raw.lower() in JUNK or len(raw) > 40:
         await message.answer("❗ Guruh nomini to'g'ri yozing (masalan: <b>175-guruh</b>). 40 belgidan oshmasin.")
         return
     listed = await _match_group(raw)
     await state.update_data(group_name=listed or raw, group_custom=listed is None)
+    await _after_group(message, state, message.from_user)
+
+
+async def _after_group(message: Message, state: FSMContext, tg_user):
+    """To'g'rilashda maqsad avval kiritilgan bo'lsa, qayta so'ralmaydi."""
+    if (await state.get_data()).get("strict"):
+        goal = await _get_exam_goal(tg_user.id)
+        if goal:
+            await _finish(message, state, tg_user, goal)
+            return
     await _ask_goal(message, state)
 
 
@@ -386,75 +446,103 @@ async def _finish(message: Message, state: FSMContext, tg_user, goal: str):
     data = await state.get_data()
     first, last, group = data.get("first_name"), data.get("last_name"), data.get("group_name")
     custom = bool(data.get("group_custom"))
+    strict = bool(data.get("strict"))
     if not (first and last and group):
         await state.clear()
         await message.answer("❗ Ma'lumotlar to'liq saqlanmadi. Iltimos, /start ni qayta bosing.")
         return
     full_name = f"{first} {last}"
+    old_name = old_group = None
     async with SessionLocal() as s:
         user = await s.scalar(select(User).where(User.telegram_id == tg_user.id))
+        is_new = user is None
         if user is None:
+            # Ro'yxatdan o'tgan zahoti botdan foydalanadi (admin tasdig'i kutilmaydi)
             user = User(telegram_id=tg_user.id, username=tg_user.username, full_name=full_name,
-                        phone_number=None, group_name=group, registration_status="pending", is_blocked=False)
+                        phone_number=None, group_name=group, registration_status="approved", is_blocked=False)
             s.add(user)
         else:
+            old_name, old_group = user.full_name, user.group_name
             user.username = tg_user.username
             user.full_name = full_name
             user.phone_number = None
             user.group_name = group
-            user.registration_status = "pending"
+            user.registration_status = "approved"
         await s.commit()
     await _set_exam_goal(tg_user.id, goal)
     await state.clear()
+    try:
+        from ..services.ism_tekshir import set_confirmed
+        await set_confirmed(tg_user.id, strict)
+    except Exception:
+        log.exception("Ism tekshiruvi belgisi saqlanmadi")
 
     e = html.escape
-    warn = _warnings(first, last, group, custom, tg_user.full_name or "")
     uname = f"@{e(tg_user.username)}" if tg_user.username else "yo'q"
-    admin_text = (
-        "🔔 <b>Yangi ro'yxatdan o'tish arizasi</b>\n\n"
-        f"👤 Ism: <b>{e(first)}</b>\n"
-        f"👤 Familiya: <b>{e(last)}</b>\n"
-        f"👥 Guruh: <b>{e(group)}</b>{' ✍️ (o`zi yozgan)' if custom else ''}\n"
-        f"🎯 Maqsad: <b>{e(goal)}</b>\n"
-        f"💬 Telegramdagi ismi: {e(tg_user.full_name or '-')}\n"
-        f"🆔 ID: <code>{tg_user.id}</code> · {uname}\n\n"
-        "⚠️ <b>Tasdiqlashdan oldin tekshiring: ro'yxatdan o'tishda xatolik bormi?</b>\n"
-        "• ism va familiya haqiqiy va to'liqmi, o'rni almashmaganmi\n"
-        "• guruh to'g'rimi\n"
-    )
-    if warn:
-        admin_text += "\n🔎 <b>Bot sezgan shubhalar:</b>\n" + "\n".join(f"• {e(x)}" for x in warn) + "\n"
-    admin_text += "\nXato bo'lsa, tayyor shablon yoki o'z so'zingiz bilan rad eting: o'quvchiga qayta ro'yxatdan o'tish taklifi boradi."
+    if strict and not is_new:
+        admin_text = (
+            "✏️ <b>O'quvchi ma'lumotini to'g'riladi</b>\n\n"
+            f"👤 Oldin: {e(old_name or '-')} · {e(old_group or '-')}\n"
+            f"👤 Endi: <b>{e(full_name)}</b> · <b>{e(group)}</b>{' ✍️ (o`zi yozgan)' if custom else ''}\n"
+            f"🆔 ID: <code>{tg_user.id}</code> · {uname}\n\n"
+            "Hali ham xato bo'lsa, tugma bilan yana to'g'rilashni so'rang."
+        )
+    else:
+        warn = _warnings(first, last, group, custom, tg_user.full_name or "")
+        admin_text = (
+            "🔔 <b>Yangi o'quvchi ro'yxatdan o'tdi</b> (botdan darhol foydalanadi)\n\n"
+            f"👤 Ism: <b>{e(first)}</b>\n"
+            f"👤 Familiya: <b>{e(last)}</b>\n"
+            f"👥 Guruh: <b>{e(group)}</b>{' ✍️ (o`zi yozgan)' if custom else ''}\n"
+            f"🎯 Maqsad: <b>{e(goal)}</b>\n"
+            f"💬 Telegramdagi ismi: {e(tg_user.full_name or '-')}\n"
+            f"🆔 ID: <code>{tg_user.id}</code> · {uname}\n"
+        )
+        if warn:
+            admin_text += "\n🔎 <b>Bot sezgan shubhalar:</b>\n" + "\n".join(f"• {e(x)}" for x in warn) + "\n"
+        admin_text += (
+            "\nKeyinroq botning o'zi o'quvchidan ism, familiya va guruhini to'g'ri kiritishni so'raydi. "
+            "Xato ko'rsangiz, tugma bilan hoziroq so'rashingiz mumkin."
+        )
     for admin_id in settings.admins:
         try:
             await _tg_retry(lambda: message.bot.send_message(admin_id, admin_text, reply_markup=_admin_kb(tg_user.id)), tries=3)
         except Exception:
             pass
 
+    if strict:
+        head = "✅ <b>Rahmat! Ma'lumotlaringiz saqlandi.</b>\n\n"
+    else:
+        head = "✅ <b>Ro'yxatdan o'tdingiz!</b> Botdan foydalanishingiz mumkin.\n\n"
     await message.answer(
-        "✅ <b>Ro'yxatdan o'tish yakunlandi.</b>\n\n"
-        f"👤 Ism-familiya: <b>{e(full_name)}</b>\n"
+        head
+        + f"👤 Ism-familiya: <b>{e(full_name)}</b>\n"
         f"👥 Guruh: <b>{e(group)}</b>\n"
-        f"🎯 Maqsad: <b>{e(goal)}</b>\n\n"
-        "⏳ Arizangiz ustozga yuborildi. Tasdiqlangach, xabar keladi.\n"
-        "Xato kiritgan bo'lsangiz, pastdagi tugma bilan qayta kiriting.",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="✏️ Ma'lumotni tuzatish", callback_data="rg:again")]]),
+        f"🎯 Maqsad: <b>{e(goal)}</b>",
     )
+    try:
+        from ..admin_roles import can_add_questions, is_teacher
+        from ..keyboards import main_menu
+        await message.answer(
+            "Bosh menyu",
+            reply_markup=main_menu(await can_add_questions(tg_user.id), is_teacher=await is_teacher(tg_user.id)),
+        )
+    except Exception:
+        log.exception("Bosh menyu ko'rsatilmadi")
 
 
 async def on_again(c: CallbackQuery, state: FSMContext):
     async with SessionLocal() as s:
         user = await s.scalar(select(User).where(User.telegram_id == c.from_user.id))
-    if user is not None and (user.is_blocked or user.registration_status == "approved"):
-        await c.answer("Hisobingiz allaqachon tasdiqlangan yoki bloklangan.", show_alert=True)
+    if user is not None and user.is_blocked:
+        await c.answer("Hisobingiz bloklangan.", show_alert=True)
         return
     await c.answer()
     try:
         await c.message.edit_reply_markup(reply_markup=None)
     except Exception:
         pass
-    await begin(c.message, state)
+    await begin(c.message, state, strict=user is not None)
 
 
 # ---------------------------------------------------------------
@@ -470,29 +558,32 @@ def card_buttons(tid: int, target_is_admin: bool) -> list:
          InlineKeyboardButton(text=REJECT_BTN["fam"], callback_data=f"rg:R:{tid}:fam")],
         [InlineKeyboardButton(text=REJECT_BTN["alm"], callback_data=f"rg:R:{tid}:alm"),
          InlineKeyboardButton(text=REJECT_BTN["gur"], callback_data=f"rg:R:{tid}:gur")],
-        [InlineKeyboardButton(text="✍️ O'z so'zim bilan rad etish", callback_data=f"rg:RC:{tid}")],
+        [InlineKeyboardButton(text="✍️ O'z so'zim bilan so'rash", callback_data=f"rg:RC:{tid}")],
     ]
 
 
 async def _reject(bot, tid: int, reason: str, force: bool = False) -> tuple[bool, str]:
-    """force=True: admin paneldagi kartadan (tasdiqlangan o'quvchini ham rad etish mumkin, eski «Rad etish» kabi)."""
+    """O'quvchidan ma'lumotini to'g'rilashni so'raydi. O'quvchi botdan foydalanishda davom etadi
+    (bloklanmaydi, tasdig'i olinmaydi). force eski chaqiruvlar uchun qoldirilgan."""
     async with SessionLocal() as s:
         user = await s.scalar(select(User).where(User.telegram_id == tid))
         if user is None:
             return False, "Foydalanuvchi topilmadi."
-        if user.registration_status == "approved" and not force:
-            return False, "Bu o'quvchi allaqachon tasdiqlangan. Kerak bo'lsa, admin paneldagi kartasidan rad eting."
-        user.registration_status = "rejected"
         name = user.full_name or "o'quvchi"
-        await s.commit()
     try:
+        from ..services.ism_tekshir import set_confirmed
+        await set_confirmed(tid, False)
+    except Exception:
+        log.exception("Ism tekshiruvi belgisi saqlanmadi")
+    try:
+        from ..services.ism_tekshir import fix_kb
         await _tg_retry(lambda: bot.send_message(
-            tid, "⚠️ <b>Ro'yxatdan o'tishda xatolik bor</b>\n\n" + reason + REJECT_TAIL,
-            reply_markup=_again_kb()), tries=3)
+            tid, "⚠️ <b>Ma'lumotlaringizda xatolik bor</b>\n\n" + reason + REJECT_TAIL,
+            reply_markup=fix_kb()), tries=3)
         sent = "O'quvchiga xabar yuborildi."
     except Exception:
         sent = "O'quvchiga xabar yetmadi (botni bloklagan bo'lishi mumkin)."
-    return True, f"{name}: rad etildi. {sent}"
+    return True, f"{name}: to'g'rilash so'raldi. {sent}"
 
 
 async def on_reject_tpl(c: CallbackQuery):
@@ -506,7 +597,7 @@ async def on_reject_tpl(c: CallbackQuery):
     await c.answer(msg, show_alert=not ok)
     if ok:
         try:
-            await c.message.edit_text(c.message.html_text + f"\n\n❌ <b>Rad etildi:</b> {html.escape(reason)}")
+            await c.message.edit_text(c.message.html_text + f"\n\n✉️ <b>To'g'rilash so'raldi:</b> {html.escape(reason)}")
         except Exception:
             pass
 
@@ -520,7 +611,7 @@ async def on_reject_custom(c: CallbackQuery, state: FSMContext):
     await c.answer()
     await c.message.answer(
         "✍️ O'quvchiga yuboriladigan sababni yozing (masalan: «Familiyangizni to'liq yozing»).\n"
-        "O'quvchiga xabar oxirida qayta ro'yxatdan o'tish tugmasi qo'shiladi.\n\n"
+        "O'quvchiga xabar oxirida ma'lumotni to'g'rilash tugmasi qo'shiladi.\n\n"
         "Bekor qilish: <b>bekor</b>"
     )
 
@@ -532,7 +623,7 @@ async def on_reject_custom_text(message: Message, state: FSMContext):
     data = await state.get_data()
     await state.clear()
     if not txt or txt.startswith("/") or txt.lower() == "bekor":
-        await message.answer("Rad etish bekor qilindi. Arizadagi tugmalar ishlashda davom etadi.")
+        await message.answer("Bekor qilindi. Xabardagi tugmalar ishlashda davom etadi.")
         return
     tid = data.get("rg_tid")
     if not tid:
@@ -540,7 +631,7 @@ async def on_reject_custom_text(message: Message, state: FSMContext):
         return
     ok, msg = await _reject(message.bot, int(tid), "Ustozingiz izohi: «" + html.escape(txt[:500]) + "»",
                             force=bool(data.get("rg_force")))
-    await message.answer(("❌ " if ok else "⚠️ ") + msg)
+    await message.answer(("✉️ " if ok else "⚠️ ") + msg)
 
 
 async def on_set_group_menu(c: CallbackQuery):

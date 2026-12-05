@@ -135,6 +135,13 @@ async def main():
     dp.message.middleware(blocked_middleware)
     dp.callback_query.middleware(blocked_middleware)
 
+    # Keyinroq «ism, familiya, guruhni to'g'ri kiriting» eslatmasi
+    from .services import ism_tekshir
+
+    _name_check = ism_tekshir.NameCheckMiddleware()
+    dp.message.middleware(_name_check)
+    dp.callback_query.middleware(_name_check)
+
     # Bir foydalanuvchining so'rovlari ketma-ket bajariladi (ikki marta
     # bosishdan himoya) va kutilmagan xatolar foydalanuvchiga ko'rsatiladi
     from .middlewares import UserSerializeMiddleware, on_error
@@ -164,6 +171,7 @@ async def main():
     from .services import profil_eslatma
 
     dp.include_router(profil_eslatma.router)
+    dp.include_router(ism_tekshir.router)
     from .handlers import oqituvchi
 
     dp.include_router(oqituvchi.router)
@@ -310,6 +318,12 @@ async def main():
     profile_task = asyncio.create_task(
         profil_eslatma.profile_reminder_loop(bot)
     )
+
+    # Bir martalik: tasdiq kutayotgan, rad etilgan va bloklangan o'quvchilarni ochish
+    try:
+        print(f">>> OCHIQ RO'YXAT: {await ism_tekshir.open_all_once(bot)}", flush=True)
+    except Exception as _oe:
+        print(f">>> OCHIQ RO'YXAT XATO: {_oe}", flush=True)
 
     from .services.imtihon import expiry_loop
 

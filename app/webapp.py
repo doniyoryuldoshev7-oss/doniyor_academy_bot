@@ -120,7 +120,7 @@ async def auth_middleware(request: web.Request, handler):
         user = await session.scalar(select(User).where(User.telegram_id == int(tg["id"])))
 
     if user is None or user.registration_status != "approved":
-        return _err("Avval botda ro'yxatdan o'ting va tasdiqlanishni kuting.", 403)
+        return _err("Avval botda ro'yxatdan o'ting.", 403)
 
     if user.is_blocked:
         return _err("Sizga kirish cheklangan.", 403)
