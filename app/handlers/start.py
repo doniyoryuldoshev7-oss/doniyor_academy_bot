@@ -238,10 +238,8 @@ async def start_cmd(message: Message, state: FSMContext):
 
             await message.answer(
                 "\u26a0\ufe0f <b>Ro'yxatdan o'tish yakunlanmagan!</b>\n\n"
-                "Botdan foydalanish uchun ism-familiyangizni, "
-                "telefon raqamingizni va guruhingizni to'liq kiriting.\n\n"
-                "Barcha ma'lumotlar to'ldirilmaguncha arizangiz "
-                "administratorga yuborilmaydi."
+                "Botdan foydalanish uchun ismingiz, familiyangiz "
+                "va guruhingizni kiriting."
             )
 
             await start_registration(message, state)
@@ -249,6 +247,11 @@ async def start_cmd(message: Message, state: FSMContext):
 
         # Foydalanuvchi ma'lumotlarini yangilab turamiz
         user.username = message.from_user.username
+
+        # Ro'yxatdan o'tgan har bir o'quvchi botdan darhol foydalanadi:
+        # admin tasdig'i kutilmaydi (ism-familiyani keyinroq bot o'zi so'raydi).
+        if user.registration_status != "approved":
+            user.registration_status = "approved"
 
         # Tasdiqlangan foydalanuvchi
         if user.registration_status == "approved":
