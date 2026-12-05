@@ -25,6 +25,16 @@ if database_url.startswith("postgresql"):
         pool_recycle=1800,
         pool_size=10,
         max_overflow=20,
+        # Bitta so'rov osilib qolsa, butun bot to'xtab qolmasin:
+        # 2 daqiqadan uzoq javobsiz so'rov va 5 daqiqa ochiq qolgan
+        # tranzaksiya avtomatik uziladi, ulanish pulga qaytadi.
+        connect_args={
+            "command_timeout": 120,
+            "server_settings": {
+                "lock_timeout": "60000",
+                "idle_in_transaction_session_timeout": "300000",
+            },
+        },
     )
 
 engine = create_async_engine(database_url, echo=False, **_engine_kwargs)

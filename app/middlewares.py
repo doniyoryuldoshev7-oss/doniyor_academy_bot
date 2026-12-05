@@ -44,8 +44,17 @@ class UserSerializeMiddleware(BaseMiddleware):
         self._waiting[uid] = self._waiting.get(uid, 0) + 1
 
         try:
-            async with lock:
+            # Oldingi so'rov osilib qolsa, foydalanuvchi abadiy kutib
+            # qolmasin: 90 soniyadan keyin navbatsiz bajariladi.
+            try:
+                await asyncio.wait_for(lock.acquire(), timeout=90)
+            except asyncio.TimeoutError:
+                log.warning("Foydalanuvchi %s navbati 90 s band: navbatsiz bajariladi", uid)
                 return await handler(event, data)
+            try:
+                return await handler(event, data)
+            finally:
+                lock.release()
         finally:
             self._waiting[uid] -= 1
 
