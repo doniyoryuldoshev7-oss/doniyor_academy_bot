@@ -72,9 +72,18 @@ async def ensure_schema() -> None:
                     "id SERIAL PRIMARY KEY, name VARCHAR(100) NOT NULL UNIQUE, "
                     "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
                 ))
-                await conn.execute(text(
-                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS exam_goal VARCHAR(200)"
-                ))
+                # Ustun allaqachon bo'lsa ALTER ishlatilmaydi: ALTER butun
+                # jadvalni qulflaydi va /start ichidagi ochiq so'rov bilan
+                # o'zaro kutib qolardi (bot qotib qolishi sababi).
+                has_col = (await conn.execute(text(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_name = 'users' AND column_name = 'exam_goal'"
+                ))).first()
+                if not has_col:
+                    await conn.execute(text("SET LOCAL lock_timeout = '5s'"))
+                    await conn.execute(text(
+                        "ALTER TABLE users ADD COLUMN IF NOT EXISTS exam_goal VARCHAR(200)"
+                    ))
             else:
                 await conn.execute(text(
                     "CREATE TABLE IF NOT EXISTS reg_groups ("
