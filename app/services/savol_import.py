@@ -1114,6 +1114,7 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
     from .saralash import hold_all
 
     pending = await hold_all(added_c)
+    pending += await hold_all(added_o)
     await session.flush()
     tr_count = 0
     new_ids = {r.id for r in added_c}
@@ -1139,7 +1140,8 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
         user_tg_id=uid,
         closed_ids=json.dumps([r.id for r in added_c]),
         open_ids=json.dumps(
-            [{"id": r.id, "topic_id": r.topic_id, "stem": r.stem, "parts": r.parts, "by": r.created_by} for r in added_o],
+            [{"id": r.id, "topic_id": r.topic_id, "stem": r.stem, "parts": r.parts, "by": r.created_by,
+              "rv": r.review or "ok"} for r in added_o],
             ensure_ascii=False,
         ),
         created_at=datetime.utcnow(),
@@ -1231,7 +1233,8 @@ async def redo_batch(session, batch_id: int, uid: int, is_admin: bool):
         await session.execute(update(Question).where(Question.id.in_(cids), Question.review == "undo").values(review="new"))
     rows = []
     for x in oitems:
-        row = OpenQuestion(topic_id=x["topic_id"], stem=x["stem"], parts=x["parts"], created_by=x.get("by", uid))
+        row = OpenQuestion(topic_id=x["topic_id"], stem=x["stem"], parts=x["parts"], created_by=x.get("by", uid),
+                           review=x.get("rv") or "ok")
         session.add(row)
         rows.append((x, row))
     await session.flush()

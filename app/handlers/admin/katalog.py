@@ -573,6 +573,11 @@ async def edit_question_d_handler(m: Message, state: FSMContext):
             await m.answer("❗ Savol topilmadi.")
             return
 
+        # O'zbekcha matn o'zgaradi: ru/en tarjimalar eskirgan (o'quvchiga chiqmaydi, Saralash → Tarjimalar)
+        from ...qtrans import mark_stale
+
+        await mark_stale(s, q.id)
+
         # Variantlarni yangilaymiz
         q.option_a = data.get("option_a", q.option_a)
         q.option_b = data.get("option_b", q.option_b)

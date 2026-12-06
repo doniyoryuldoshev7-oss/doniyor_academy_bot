@@ -306,7 +306,7 @@
         const r = await post("/api/ex/open_add", { topic_id: t.id, text: ta.value, dry });
         const bad = r.errors.length ? "\n⚠️ O'qilmadi:\n" + r.errors.map((x) => "• " + x).join("\n") : "";
         if (dry) out.textContent = `Tekshiruv: ${r.count} ta savol o'qildi.` + bad;
-        else { toast(`${r.count} ta ochiq savol saqlandi`); busy = false; return openTopics(sid); }
+        else { toast(`${r.count} ta ochiq savol saqlandi` + (r.pending ? " · 🔎 saralashga tushdi" : "")); busy = false; return openTopics(sid); }
       } catch (e) { out.textContent = "❌ " + e.message; }
       busy = false;
     };

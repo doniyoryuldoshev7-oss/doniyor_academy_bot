@@ -100,6 +100,9 @@ class QuestionTranslation(Base):
     option_c: Mapped[str | None] = mapped_column(Text, nullable=True)
     option_d: Mapped[str | None] = mapped_column(Text, nullable=True)
     explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # ok — o'quvchilarga ko'rinadi; stale — o'zbekcha matn o'zgargan, eskirgan (yashirin);
+    # ai — tekin AI taklifi, admin ✅ bosmaguncha yashirin
+    holat: Mapped[str] = mapped_column(String(10), default="ok", server_default="ok")
 
 
 class GroupQuiz(Base):
@@ -475,6 +478,8 @@ class OpenQuestion(Base):
     parts: Mapped[str] = mapped_column(Text)
     created_by: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    # Saralash holati (app/services/saralash.py): ok | new | later
+    review: Mapped[str] = mapped_column(String(10), default="ok", server_default="ok")
 
 
 class ImportBatch(Base):

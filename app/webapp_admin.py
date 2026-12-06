@@ -372,6 +372,10 @@ async def api_g_question_edit(request):
         if e:
             return _err(e)
         if not image_only:
+            if (f["text"], f["a"], f["b"], f["c"], f["d"]) != (q.text, q.option_a, q.option_b, q.option_c, q.option_d):
+                from . import qtrans
+
+                await qtrans.mark_stale(s, q.id)
             q.text, q.option_a, q.option_b, q.option_c, q.option_d = f["text"], f["a"], f["b"], f["c"], f["d"]
         q.correct_option = f["correct"]
         q.explanation = f["explanation"]

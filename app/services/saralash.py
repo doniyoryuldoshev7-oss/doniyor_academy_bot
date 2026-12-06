@@ -47,8 +47,10 @@ async def set_enabled(on: bool) -> None:
 
 
 def hold(q) -> None:
-    """Yangi savolni saralashga qo'yadi (o'quvchi ko'rmaydi)."""
-    q.is_active = False
+    """Yangi savolni saralashga qo'yadi (o'quvchi ko'rmaydi). Yopiq savol (Question) faol emas qilinadi;
+    ochiq savol (OpenQuestion) imtihonga faqat review == "ok" bo'lsa olinadi."""
+    if hasattr(q, "is_active"):
+        q.is_active = False
     q.review = "new"
 
 
@@ -170,3 +172,87 @@ def as_item(q) -> dict:
 def right_text(q) -> str:
     letter = (q.correct_option or "").strip().upper()
     return {"A": q.option_a, "B": q.option_b, "C": q.option_c, "D": q.option_d}.get(letter) or ""
+
+
+def open_view(o) -> dict:
+    """Ochiq savol (OpenQuestion) → saralash ko'rinishi: stem, parts [{q, a: "x | y"}], izoh, manba, rasm."""
+    import json
+
+    try:
+        parts = json.loads(o.parts or "[]")
+    except ValueError:
+        parts = []
+    first = parts[0] if parts and isinstance(parts[0], dict) else {}
+    out = []
+    for p in parts:
+        if not isinstance(p, dict):
+            continue
+        a = p.get("a")
+        a = " | ".join(str(x) for x in a) if isinstance(a, list) else str(a or "")
+        out.append({"q": str(p.get("q") or ""), "a": a})
+    return {"stem": o.stem or "", "parts": out, "explanation": first.get("_e") or "", "source": first.get("_m") or "",
+            "img": first.get("_img") or None}
+
+
+def open_parts(edit: dict, old_parts_json: str) -> tuple[str | None, str]:
+    """Tahrirlangan ochiq savol qismlari → bazadagi JSON (rasm saqlanadi). → (json, xato)."""
+    import json
+
+    try:
+        old = json.loads(old_parts_json or "[]")
+    except ValueError:
+        old = []
+    img = old[0].get("_img") if old and isinstance(old[0], dict) else None
+    parts = []
+    for p in edit.get("parts") or []:
+        q = " ".join(str((p or {}).get("q") or "").split())
+        alts = [" ".join(x.split()) for x in str((p or {}).get("a") or "").split("|")]
+        alts = [x for x in alts if x]
+        if not q and not alts:
+            continue
+        if not q or not alts:
+            return None, "Har qismda savol ham, javob ham bo'lsin."
+        parts.append({"q": q, "a": alts})
+    if not parts:
+        return None, "Kamida bitta qism (savol → javob) kerak."
+    if len(parts) > 4:
+        return None, "Ko'pi bilan 4 ta qism."
+    exp = " ".join(str(edit.get("explanation") or "").split())
+    src = " ".join(str(edit.get("source") or "").split())
+    if img:
+        parts[0]["_img"] = img
+    if exp:
+        parts[0]["_e"] = exp
+    if src:
+        parts[0]["_m"] = src
+    return json.dumps(parts, ensure_ascii=False), ""
+
+
+def audit_open(v: dict, others: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Ochiq savol tekshiruvi. others: [(nom, stem)] — shu mavzudagi boshqa ochiq savollar."""
+    f: list[tuple[str, str]] = []
+    stem = " ".join((v.get("stem") or "").split())
+    if not v["parts"]:
+        f.append(("red", "birorta ham «savol → javob» qismi yo'q"))
+    for i, p in enumerate(v["parts"], 1):
+        if not p["a"].strip():
+            f.append(("red", f"{i}-qismning javobi yo'q"))
+        if not p["q"].strip():
+            f.append(("red", f"{i}-qismning savoli yo'q"))
+    if not stem and not v.get("img"):
+        f.append(("yellow", "savol matni (kirish qismi) yo'q"))
+    if not v.get("source"):
+        f.append(("yellow", "manba yo'q (sinf, darslik, yil, bet)"))
+    if not v.get("explanation"):
+        f.append(("yellow", "izoh yo'q"))
+    if stem and BANNED.search(stem):
+        f.append(("yellow", "taqiqlangan ibora («Darslikka ko'ra» kabi)"))
+    if stem:
+        for name, t2 in others:
+            if t2 and _compact(t2) == _compact(stem):
+                f.append(("red", f"{name} bilan aynan bir xil"))
+                break
+            if t2 and similar(stem, t2) >= 0.8:
+                f.append(("yellow", f"{name}ga o'xshash"))
+                break
+    return f

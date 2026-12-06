@@ -651,7 +651,7 @@ async def bank_counts(session, subject_id: int, topic_id: int | None = None) -> 
     opened = await session.scalar(
         select(func.count(OpenQuestion.id))
         .join(Topic, Topic.id == OpenQuestion.topic_id)
-        .where(*_topic_filter(subject_id, topic_id))
+        .where(*_topic_filter(subject_id, topic_id), OpenQuestion.review == "ok")
     )
     return int(closed or 0), int(opened or 0)
 
@@ -739,7 +739,7 @@ async def pick_questions(
             await session.scalars(
                 select(OpenQuestion.id)
                 .join(Topic, Topic.id == OpenQuestion.topic_id)
-                .where(*_topic_filter(subject_id, topic_id))
+                .where(*_topic_filter(subject_id, topic_id), OpenQuestion.review == "ok")
             )
         )
         random.shuffle(ids)

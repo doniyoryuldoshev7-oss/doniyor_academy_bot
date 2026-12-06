@@ -804,10 +804,14 @@ async def api_ex_open_add(request):
             return _err("Mavzu topilmadi.", 404)
         if not questions:
             return _err("Birorta ham savol o'qilmadi." + ((" " + "; ".join(errs)) if errs else ""))
-        for q in questions:
-            s.add(OpenQuestion(topic_id=tid, stem=q["stem"], parts=open_parts_json(q), created_by=request["tg_id"]))
+        from .services.saralash import hold_all
+
+        rows = [OpenQuestion(topic_id=tid, stem=q["stem"], parts=open_parts_json(q), created_by=request["tg_id"])
+                for q in questions]
+        pending = await hold_all(rows)
+        s.add_all(rows)
         await s.commit()
-    return web.json_response({"count": len(questions), "errors": errs, "saved": True})
+    return web.json_response({"count": len(questions), "errors": errs, "saved": True, "pending": pending})
 
 
 def setup(app: web.Application) -> None:
