@@ -241,6 +241,17 @@ def compact(text: str) -> str:
     return "".join(ch for ch in (text or "").casefold() if ch.isalnum())
 
 
+def qkey(text, options, image=None) -> str:
+    """Takrorni aniqlash kaliti: savol matni + variantlar (tartibidan qat'i nazar).
+    «To'g'ri hukmni toping.» kabi bir xil matnli, lekin variantlari boshqa savollar takror emas.
+    Matnsiz (faqat rasmli) savolda rasm nomi ham hisobga olinadi."""
+    opts = sorted(compact(o) for o in (options or []) if o)
+    k = compact(text) + "|" + "|".join(opts)
+    if not compact(text) and image:
+        k += "|" + Path(str(image)).name
+    return k
+
+
 def _marker(value: str):
     value = (value or "").rstrip()
     m = re.search(r"\+{2,}\s*$", value)
@@ -252,8 +263,13 @@ def _marker(value: str):
     return value, False
 
 
+_INVIS = str.maketrans({"\ufeff": None, "\u200b": None, "\u200c": None, "\u200d": None, "\u2060": None,
+                        "\u00ad": None, "\u00a0": " ", "\u202f": " ", "\u2007": " ", "\u3000": " "})
+
+
 def _clean(text: str) -> str:
-    text = (text or "").replace("﻿", "").replace(" ", " ").replace("​", "")
+    # Word'dan keladigan ko'rinmas belgilar (yumshoq tire, nol kenglikdagi bo'shliq va h.k.) takrorni aniqlashni buzmasin
+    text = (text or "").translate(_INVIS)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     return text
 
@@ -307,8 +323,8 @@ def _finish(q, idx, out, errors):
     })
 
 
-def parse_closed(lines, base_line=1):
-    """lines: [(qator_raqami, matn)] → (savollar, xatolar)"""
+def parse_closed(lines, base_line=1, notes=None):
+    """lines: [(qator_raqami, matn)] → (savollar, xatolar). notes — o'tkazib yuborilgan sarlavha qatorlari haqida."""
     out, errors = [], []
     cur, count, last_number = None, 0, 0
     pending_img = None
@@ -410,6 +426,14 @@ def parse_closed(lines, base_line=1):
         elif complete and nm:
             starts_new = True
 
+        if (nm and count == 0 and cur is not None and cur.get("plain") and not cur["opt_order"] and cur["blank"]
+                and not cur.get("img")):
+            # blok boshida raqamsiz qator(lar), keyin bo'sh qator, keyin «1. …» — fayl/bo'lim sarlavhasi, savol emas:
+            # 1-savol matniga yopishtirilmaydi (savollar orasidagi «Parchani o'qing…» esa keyingi savolga qo'shilaveradi)
+            if notes is not None:
+                notes.append(f"{cur['line']}-qator: «{' '.join(cur['stem'])[:60]}» savol emas (sarlavha) — o'tkazib yuborildi")
+            cur = None
+            starts_new = True
         if starts_new:
             close()
             if row_label:
@@ -423,6 +447,7 @@ def parse_closed(lines, base_line=1):
             else:
                 number = last_number + 1
                 cur = _new(number, ln)
+                cur["plain"] = True
                 if pending_img:
                     cur["img"], pending_img = pending_img, None
                 cur["stem"].append(s)
@@ -660,7 +685,7 @@ def parse_text(text: str, auto_book: bool = False, subject: str | None = None) -
             for e in errs:
                 res.errors.append(f"Ochiq savol ({start}-qatordan boshlanadigan blok): {e}")
         else:
-            qs, errs = parse_closed(lines, start)
+            qs, errs = parse_closed(lines, start, res.warnings)
             for q in qs:
                 q["subject"], q["topic"] = bctx["subject"], bctx["topic"]
             if trs:
@@ -699,7 +724,7 @@ def parse_text(text: str, auto_book: bool = False, subject: str | None = None) -
             res.warnings.append(f"{q['line']}-qator: juda uzun variant bor (tugmaga sig'masligi mumkin)")
     seen = set()
     for q in list(res.closed):
-        k = compact(q["text"])
+        k = (q.get("topic"), qkey(q["text"], q["options"].values(), q.get("image")))
         if k in seen:
             res.warnings.append(f"{q['line']}-qator: bir xil savol faylda ikki marta — keyingisi o'tkazib yuboriladi")
         seen.add(k)
@@ -802,13 +827,45 @@ def _para_numpr(p):
     return str(nid), int(lvl or 0)
 
 
+def _doc_paragraphs(doc):
+    """Hujjatdagi barcha xatboshilar asl tartibda — jadval kataklaridagilari ham (savollar ko'pincha jadvalda bo'ladi).
+    Har jadval qatori oxirida bo'sh qator: «1 | savol | A) …» kabi qatorlar alohida savol bo'lib o'qiladi."""
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    def walk(parent_el, parent):
+        for child in parent_el.iterchildren():
+            tag = child.tag.rsplit("}", 1)[-1]
+            if tag == "p":
+                yield Paragraph(child, parent)
+            elif tag == "tbl":
+                tbl = Table(child, parent)
+                for row in tbl.rows:
+                    seen = set()
+                    for cell in row.cells:
+                        if id(cell._tc) in seen:        # birlashtirilgan katak bir marta
+                            continue
+                        seen.add(id(cell._tc))
+                        yield from walk(cell._tc, cell)
+                    yield None
+            elif tag == "sdt":
+                content = child.find(_W + "sdtContent")
+                if content is not None:
+                    yield from walk(content, parent)
+
+    yield from walk(doc.element.body, doc)
+
+
 def docx_lines(doc):
     """Word hujjatidan matn qatorlari: avtomatik raqam/harflar matnga aylantiriladi,
     rasmlar saqlanib [rasm:nom] qatori bo'ladi. → (qatorlar, rasm_ok, rasm_xato)"""
     defs = _numbering_defs(doc)
     counters = {}
     lines, ok, bad = [], 0, 0
-    for p in doc.paragraphs:
+    for p in _doc_paragraphs(doc):
+        if p is None:
+            lines.append("")
+            continue
         text = p.text or ""
         label = ""
         np_ = _para_numpr(p)
@@ -958,7 +1015,7 @@ def extract_text(filename: str, data: bytes):
         if img_bad:
             warn.append(f"{img_bad} ta rasm o'qilmadi (JPG yoki PNG ko'rinishida qo'ying).")
         if doc.tables:
-            warn.append("Fayldagi jadvallar o'qilmadi (faqat oddiy matn).")
+            warn.append("Fayldagi jadvallar ham o'qildi (har katak alohida qator bo'lib).")
         return "\n".join(lines), warn
     if name.endswith(".xlsx"):
         try:
@@ -988,7 +1045,9 @@ def extract_text(filename: str, data: bytes):
             dialect = csv.excel
         return rows_to_text(list(csv.reader(io.StringIO(raw), dialect))), warn
     if name.endswith(".txt") or name.endswith(".md") or "." not in name:
-        for enc in ("utf-8-sig", "utf-16", "cp1251"):
+        # UTF-16 faqat BOM bilan: aks holda eski (cp1251) fayl ham «muvaffaqiyatli», lekin buzilgan holda o'qilardi
+        encs = ("utf-16",) if data[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp1251")
+        for enc in encs:
             try:
                 return data.decode(enc), warn
             except (UnicodeDecodeError, UnicodeError):
@@ -1211,11 +1270,24 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
     on = await saralash.enabled()
 
     have, have_open = {}, {}
+    # bekor qilingan yuklashlardagi va o'chirilgan savollar takror hisoblanmaydi: faylni tuzatib qayta yuklash mumkin
+    gone = set()
+    for ids in (await session.scalars(select(ImportBatch.closed_ids).where(ImportBatch.undone.is_(True)))).all():
+        try:
+            gone.update(json.loads(ids or "[]"))
+        except ValueError:
+            pass
 
     async def _have(tid):
         if tid not in have:
-            have[tid] = {compact(t or ""): i for i, t in (await session.execute(
-                select(Question.id, Question.text).where(Question.topic_id == tid))).all()}
+            have[tid] = {}
+            for i, t, a, b_, c_, d_, img, rv in (await session.execute(
+                    select(Question.id, Question.text, Question.option_a, Question.option_b, Question.option_c,
+                           Question.option_d, Question.image_path, Question.review)
+                    .where(Question.topic_id == tid))).all():
+                if i in gone or rv in ("undo", "del"):
+                    continue
+                have[tid][qkey(t, (a, b_, c_, d_), img)] = i
             have_open[tid] = {compact(x or "") for x in (await session.scalars(
                 select(OpenQuestion.stem).where(OpenQuestion.topic_id == tid))).all()}
 
@@ -1232,7 +1304,7 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
                 tid = mapping[id(q)]
                 await _have(tid)
                 if kind == "c":
-                    k = compact(q["text"])
+                    k = qkey(q["text"], q["options"].values(), q.get("image"))
                     if k in have[tid]:
                         dup += 1
                         if q.get("tr") and have[tid][k]:
