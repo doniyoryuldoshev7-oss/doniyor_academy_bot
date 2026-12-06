@@ -744,7 +744,7 @@ async function importScreen() {
   });
   const ta = el("textarea", { class: "imp", placeholder: "Savollarni shu yerga qo'ying yoki fayl tanlang…" });
   const out = el("div", {});
-  const file = el("input", { type: "file", accept: ".txt,.docx,.xlsx,.csv", style: "display:none" });
+  const file = el("input", { type: "file", accept: ".txt,.docx,.xlsx,.csv,.zip", style: "display:none" });
   const pic = el("input", { type: "file", accept: "image/*", style: "display:none" });
   const hist = el("div", {});
   pic.addEventListener("change", async () => {

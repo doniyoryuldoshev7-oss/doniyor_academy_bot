@@ -31,10 +31,12 @@ SECTIONS = {
     "sav": (
         "➕ <b>Savol qo'shish</b>\n\n"
         "• <b>Bitta savol</b> — savolni qadamma-qadam kiritasiz.\n"
-        "• <b>Bir nechta savol</b> — ko'p savolni bitta xabarda yuborasiz.",
+        "• <b>Bir nechta savol</b> — ko'p savolni bitta xabarda yuborasiz.\n"
+        "• <b>Fayldan yuklash</b> — Word, Excel yoki ZIP: butun fan bitta faylda, har savol o'z mavzusiga tushadi.",
         [
             ("1️⃣ Bitta savol qo'shish", "adm:add_question"),
             ("⚡ Bir nechta savol qo'shish", "adm:add_questions_bulk"),
+            ("📥 Fayldan yuklash (butun fan)", "imq:home"),
         ],
     ),
     "exim": (
