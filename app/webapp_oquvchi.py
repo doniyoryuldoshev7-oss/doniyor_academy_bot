@@ -185,6 +185,19 @@ async def api_s_topics(request):
 # ---------------------------------------------------------------
 #  Test
 # ---------------------------------------------------------------
+async def api_s_izoh(request):
+    """O'quvchining izoh rejimi: GET — o'qish, POST {mode: each|end} — o'zgartirish (bot bilan umumiy)."""
+    from .services import izoh_rejim
+
+    _err, _json = _helpers()
+    if request.method == "POST":
+        body = await _json(request)
+        mode = await izoh_rejim.set_mode(request["tg_id"], str(body.get("mode") or ""))
+    else:
+        mode = await izoh_rejim.get(request["tg_id"])
+    return web.json_response({"mode": mode})
+
+
 async def api_s_start(request):
     _err, _json = _helpers()
     body = await _json(request)
@@ -210,7 +223,10 @@ async def api_s_start(request):
     size = max(1, min(size, len(qs), MAX_TEST))
     picked = random.sample(list(qs), size)
     views = await _qt.localize([_qview(q) for q in picked], _qt.lang_of(request))
-    return web.json_response({"topic": {"id": topic.id, "name": topic.name}, "questions": views})
+    from .services import izoh_rejim
+
+    return web.json_response({"topic": {"id": topic.id, "name": topic.name}, "questions": views,
+                              "izoh": await izoh_rejim.get(request["tg_id"])})
 
 
 async def api_s_check(request):
@@ -451,6 +467,8 @@ def setup_oquvchi(app: web.Application) -> None:
     r.add_get("/api/s/attempt/{id:\\d+}", api_s_attempt)
     r.add_get("/api/s/profile", api_s_profile)
     r.add_get("/api/s/leaderboard", api_s_leaderboard)
+    r.add_get("/api/s/izoh", api_s_izoh)
+    r.add_post("/api/s/izoh", api_s_izoh)
     r.add_get("/api/s/errors", api_s_errors)
     r.add_post("/api/s/error_solve", api_s_error_solve)
     r.add_get("/api/s/qimg/{id:\\d+}", api_s_qimg)
