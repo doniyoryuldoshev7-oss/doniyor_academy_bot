@@ -29,6 +29,36 @@ _BULK_NUMBER_HEADER_RE = re.compile(
     r'^\s*(?:\#|\u2116\s*)?\d{1,4}\s*(?:\.+|\)|:|;|-|\u2011|\u2013|\u2014|\u2212)\s*\S+'
 )
 
+# «Izoh: …», «Manba: …», «Javob: B» qatorlari (savol_import bilan bir xil). Ular D variantiga
+# yopishmasligi va keyingi savol matniga o'tib ketmasligi kerak: savoldan keyin alohida qator bo'lib qoladi.
+_BULK_META_RE = re.compile(
+    r"^\s*(?:📚\s*)?(?:izoh|tushuntirish|sharh|explanation|manba|manbaa|manbalar|source|"
+    r"to['’ʻ‘`]?g['’ʻ‘`]?ri\s+javob|javob|answer)\s*[:=\-\u2013\u2014]",
+    re.I,
+)
+
+
+def _bulk_is_meta(line):
+    return bool(_BULK_META_RE.match(line or ''))
+
+
+def _bulk_split_meta(lines_):
+    """Bosh qismdagi bo'sh va meta qatorlarni ajratadi → (meta, qolgani)."""
+    meta = []
+    k = 0
+    while k < len(lines_):
+        t = lines_[k].strip()
+        if not t:
+            k += 1
+            continue
+        if _bulk_is_meta(t):
+            meta.append(t)
+            k += 1
+            continue
+        break
+    return meta, lines_[k:]
+
+
 def _bulk_tokenize(raw):
     lines = []
     for n, original in enumerate(raw.replace('\r\n', '\n').replace('\r', '\n').split('\n'), 1):
@@ -76,7 +106,7 @@ def normalize_bulk_questions(raw):
             if not lines[i][1].strip():
                 d_end = i
                 break
-            if _BULK_NUMBER_HEADER_RE.match(lines[i][1]):
+            if _BULK_NUMBER_HEADER_RE.match(lines[i][1]) or _bulk_is_meta(lines[i][1]):
                 d_end = i
                 break
         # If another set of options appears later, regard an unindented line after D
@@ -121,6 +151,8 @@ def normalize_bulk_questions(raw):
     errors = []
     for n, (start, end, options, indices) in enumerate(groups, 1):
         question_lines = [lines[i][1].strip() for i in range(previous_end, start)]
+        meta, question_lines = _bulk_split_meta(question_lines)
+        canonical.extend(meta)  # oldingi savolning izoh/manbasi
         while question_lines and not question_lines[0]:
             question_lines.pop(0)
         while question_lines and not question_lines[-1]:
@@ -136,7 +168,9 @@ def normalize_bulk_questions(raw):
         canonical.extend(f'{letter}) {body}' for letter, body in zip('ABCD', options))
         previous_end = end
     # detect trailing non-empty lines; after a final blank line D ends and later text means incomplete question
-    if any(line.strip() for _, line in lines[previous_end:]):
+    meta, rest = _bulk_split_meta([line for _, line in lines[previous_end:]])
+    canonical.extend(meta)
+    if any(line.strip() for line in rest):
         errors.append('Oxirgi savoldan keyin yakunlanmagan matn bor.')
     # require all strong markers to be contained in option values
     orig_count = len(re.findall(r'\+{2,}', raw or ''))

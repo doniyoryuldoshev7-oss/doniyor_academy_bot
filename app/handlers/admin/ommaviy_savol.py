@@ -112,6 +112,11 @@ def _bulk_normalize_text(value):
     return "\n".join(" ".join(line.split()) for line in (value or "").splitlines()).strip()
 
 
+def current_ans_ok(item):
+    """«Javob: B» qatori bo'lsa va shunday variant bor bo'lsa."""
+    return bool(item.get("ans")) and item["ans"] in item["options"]
+
+
 def _bulk_parse_questions(raw_text):
     from app.bulk_format_normalizer import normalize_bulk_questions
 
@@ -131,6 +136,7 @@ def _bulk_parse_questions(raw_text):
 
     current = None
     last_option = None
+    meta = None
 
     for line_no, raw_line in enumerate(
         raw_text.split("\n"),
@@ -156,10 +162,41 @@ def _bulk_parse_questions(raw_text):
                 "text": question_match.group(2).strip(),
                 "options": {},
                 "option_lines": {},
+                "exp": [],
+                "src": [],
+                "ans": None,
             }
 
             last_option = None
+            meta = None
             continue
+
+        # -------------------------
+        # Izoh: / Manba: / Javob: B (savol_import bilan bir xil)
+        # Ular variantga yopishib qolmasligi kerak.
+        # -------------------------
+
+        if current is not None:
+            from ...services.savol_import import ANS_RE, EXP_RE, SRC_RE
+
+            m_ans = ANS_RE.match(line)
+            m_exp = EXP_RE.match(line)
+            m_src = SRC_RE.match(line)
+
+            if m_ans:
+                current["ans"] = m_ans.group(1).upper()
+                meta = None
+                continue
+
+            if m_exp:
+                current["exp"].append(m_exp.group(1).strip())
+                meta = "exp"
+                continue
+
+            if m_src:
+                current["src"].append(m_src.group(1).strip())
+                meta = "src"
+                continue
 
         # -------------------------
         # A / B / C / D
@@ -198,7 +235,9 @@ def _bulk_parse_questions(raw_text):
             )
             continue
 
-        if last_option is None:
+        if meta is not None:
+            current[meta].append(line)
+        elif last_option is None:
             current["text"] += " " + line
         else:
             current["options"][last_option] += " " + line
@@ -274,6 +313,9 @@ def _bulk_parse_questions(raw_text):
             if is_correct:
                 correct_letters.append(letter)
 
+        if not correct_letters and current_ans_ok(item):
+            correct_letters.append(item["ans"])
+
         if len(correct_letters) == 0:
             errors.append(
                 f"{number}-savol: to'g'ri javob topilmadi. "
@@ -289,6 +331,13 @@ def _bulk_parse_questions(raw_text):
 
         else:
             item["correct"] = correct_letters[0]
+
+        from ...services.savol_import import with_source
+
+        item["explanation"] = with_source(
+            " ".join(" ".join(item.get("exp") or []).split()),
+            " ".join(" ".join(item.get("src") or []).split()),
+        )
 
     if errors:
         return questions, errors
@@ -688,7 +737,7 @@ async def bulk_question_save(
                     option_d=options["D"],
                     correct_option=correct,
                     correct_answer=options[correct],
-                    explanation=None,
+                    explanation=item.get("explanation"),
                 )
             )
 
