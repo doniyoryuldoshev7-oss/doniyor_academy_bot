@@ -193,6 +193,24 @@ async def broadcast(m: Message):
     await m.answer(f"📢 Yuborildi: {sent}/{len(us)}")
 
 
+@router.message(Command("yoz"))
+async def yoz(m: Message):
+    """Bitta o'quvchiga bot nomidan xabar: /yoz <telegram_id> <matn>"""
+    if not is_admin(m.from_user.id):
+        return
+    parts = (m.text or "").split(maxsplit=2)
+    if len(parts) < 3 or not parts[1].lstrip("-").isdigit():
+        await m.answer("Format: /yoz 123456789 Xabar matni")
+        return
+    uid, text = int(parts[1]), parts[2].strip()
+    try:
+        await _tg_retry(lambda: m.bot.send_message(uid, text), tries=3)
+    except Exception as exc:
+        await m.answer(f"⚠️ Yuborilmadi: {html.escape(str(exc))}")
+        return
+    await m.answer(f"✅ Yuborildi: <code>{uid}</code>")
+
+
 # E'lon uchun alohida yangi holat
 class AdState(StatesGroup):
     waiting_for_ad = State()
