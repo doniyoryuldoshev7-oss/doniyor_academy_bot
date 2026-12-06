@@ -232,48 +232,222 @@ def detect(text: str):
     return best, mapped
 
 
-def annotate(text: str):
-    """Sarlavhalarni «Fan:» / «Mavzu:» qatorlariga aylantiradi.
-    Qaytaradi: (matn, izohlar, xatolar). Fan/Mavzu allaqachon yozilgan bo'lsa yoki sarlavha yo'q bo'lsa — o'zgarmaydi."""
-    if re.search(r"^\s*(fan|mavzu)\s*[:=]", text or "", re.I | re.M):
-        return text, [], []
-    book, mapped = detect(text or "")
+OPT_RE = re.compile(r"^\s*[A-Da-d]\s*[\)\.]")
+META_RE = re.compile(r"^\s*(izoh|manba|javob|answer|qabul|ru|en|fan|mavzu|to'g'ri javob)\s*[:=]", re.I)
+FILE_RE = re.compile(r"^\s*#\s*fayl\s*:", re.I)
+QNUM_RE = re.compile(r"^\s*(\d{1,4})\s*[\.\)]\s*\S")
+FAN_RE = re.compile(r"^\s*fan\s*[:=]\s*(.+?)\s*$", re.I)
+
+
+def book_by_subject(name: str | None):
+    """«Fan: 7-sinf O'zbekiston tarixi» → katalogdagi darslik (nomi aniq yoki juda o'xshash bo'lsa)."""
+    if not name:
+        return None
+    n = norm(name)
+    for b in books():
+        if norm(b["subject"]) == n:
+            return b
+    best = max(books(), key=lambda b: _sim(name, b["subject"]), default=None)
+    if best is not None and _sim(name, best["subject"]) >= 0.75:
+        g = GRADE_RE.search(name)
+        if not g or int(g.group(1)) == best["grade"]:
+            return best
+    return None
+
+
+def _by_name(book: dict, title: str, k: int = 3):
+    """Nomi eng o'xshash mavzular: [(o'xshashlik, mavzu)], kamayish tartibida."""
+    if not title:
+        return []
+    sims = sorted(((_sim(title, topic_title(t["name"])), t) for t in book["topics"]), key=lambda x: -x[0])
+    return [x for x in sims[:k] if x[0] > 0]
+
+
+def _match(book: dict, a: int, b: int, title: str):
+    """Raqamli sarlavha → (holat, mavzu | None, nomzodlar).
+    holat: ok — ishonchli; doubt — raqami bir mavzuga, nomi boshqasiga o'xshaydi; unknown — topilmadi."""
+    exact = [t for t in book["topics"] if t["from"] == a and t["to"] == b]
+    inside = [t for t in book["topics"] if t["from"] <= a <= t["to"]]
+    named = _by_name(book, title)
+    by_num = (exact or inside or [None])[0]
+    if by_num is not None:
+        sim = _sim(title, topic_title(by_num["name"])) if title else 1.0
+        better = [t for s, t in named if s >= 0.5 and t is not by_num]
+        if sim < 0.2 and better:
+            return "doubt", None, [by_num] + better[:2]
+        return "ok", by_num, []
+    if named and named[0][0] >= 0.6:
+        return "ok", named[0][1], []
+    if named and named[0][0] >= 0.3:
+        return "doubt", None, [t for _s, t in named]
+    near = sorted(book["topics"], key=lambda t: min(abs(t["from"] - a), abs(t["to"] - a)))[:2]
+    return "unknown", None, near + [t for _s, t in named if t not in near]
+
+
+def _guess_book(text: str, heads):
+    """Darslikni aniqlash: sarlavhalar + fayl boshidagi sinf/fan so'zlari (fayl nomi ham). → (darslik | None)."""
+    grades, fans = _hints(text)
+    strong = [h for h in heads if not h[4]]
+    if not strong:
+        cands = [b for b in books() if (not grades or b["grade"] in grades) and (not fans or b["fan"] in fans)]
+        return cands[0] if grades and fans and len(cands) == 1 else None
+    scored = []
+    for book in books():
+        sc = _book_score(book, strong)
+        if grades and book["grade"] in grades:
+            sc += 0.5
+        if fans and book["fan"] in fans:
+            sc += 0.3
+        scored.append((sc, book))
+    scored.sort(key=lambda x: -x[0])
+    best_sc, best = scored[0]
+    second = scored[1][0] if len(scored) > 1 else 0.0
+    if best_sc < 0.6 or best_sc - second < 0.2:
+        return None
+    return best
+
+
+def _plain_head(lines, i) -> bool:
+    """Raqamsiz sarlavhaga o'xshash qator: savol/variant/izoh emas, qisqa, oldida savol tugagan, keyin savol boshlanadi."""
+    st = lines[i].strip()
+    if not (3 <= len(st) <= 160) or st.endswith("?") or st[0] in "#[(" or QSTART_RE.match(st) or OPT_RE.match(st):
+        return False
+    if META_RE.match(st) or BOB_RE.match(st.translate(_APOS)) or "=>" in st or "++" in st:
+        return False
+    nxt = next((lines[j] for j in range(i + 1, len(lines)) if lines[j].strip()), "")
+    if not QSTART_RE.match(nxt):
+        return False
+    prv = next((lines[j] for j in range(i - 1, -1, -1) if lines[j].strip()), None)
+    return prv is None or bool(OPT_RE.match(prv) or META_RE.match(prv) or FILE_RE.match(prv))
+
+
+def _annotate_part(lines: list[str], forced, info) -> list[str]:
+    """Bitta fayl (yoki bitta xabarlar to'plami) qismi. Sarlavhalar «Fan:»/«Mavzu:» qatorlariga aylanadi."""
+    heads = _headings(lines)
+    head_rows = {h[0] for h in heads}
+    fan_line = next((FAN_RE.match(x).group(1) for x in lines if FAN_RE.match(x)), None)
+    book = forced or book_by_subject(fan_line) or _guess_book("\n".join(lines), heads)
+    plain = [i for i in range(len(lines)) if i not in head_rows and _plain_head(lines, i)]
     if book is None:
-        return text, [], ([mapped] if mapped else [])
-    lines = text.split("\n")
-    # Ostida birorta savol bo'lmagan sarlavha (masalan, «41–48-MAVZULAR • TEST» kabi umumiy sarlavha) tashlanadi
-    starts = sorted(i for i, _n, _r in mapped)
-    keep = set()
+        if any(not h[4] for h in heads) or plain or fan_line:
+            info["need_subject"] = True
+        return lines
+    info["books"].append(book["subject"])
+
+    # sarlavha → (holat, mavzu, nomzodlar)
+    found: dict[int, tuple] = {}
+    for i, a, b, title, weak in heads:
+        st, t, cands = _match(book, a, b, title)
+        if weak:
+            # «38. Etnik jarayonlar…» — faqat raqami va nomi katalogdagiga mos bo'lsa sarlavha
+            if st == "ok" and t["from"] == a and title and _sim(title, topic_title(t["name"])) >= 0.5:
+                found[i] = ("ok", t, [])
+            continue
+        found[i] = (st, t, cands)
+    # savol boshlanishi: raqamli qator, oldingi qatori variant/izoh/sarlavha (savol ichidagi «1) …» ro'yxati emas)
+    qnums = {}
+    prv = None
+    for i, x in enumerate(lines):
+        if not x.strip():
+            continue
+        m = QNUM_RE.match(x)
+        if m and (prv is None or prv in found or OPT_RE.match(lines[prv]) or META_RE.match(lines[prv])
+                  or FILE_RE.match(lines[prv]) or _plain_head(lines, prv)):
+            qnums[i] = int(m.group(1))
+        prv = i
+    for i in plain:
+        named = _by_name(book, lines[i].strip())
+        nxt = next((n for j, n in qnums.items() if j > i), None)
+        prev = next((n for j, n in sorted(qnums.items(), reverse=True) if j < i), None)
+        restart = nxt == 1 and (prev or 0) > 1
+        if named and named[0][0] >= 0.6:
+            found[i] = ("ok", named[0][1], [])
+        elif named and named[0][0] >= 0.3:
+            found[i] = ("doubt", None, [t for _s, t in named])
+        elif restart:
+            found[i] = ("unknown", None, [t for _s, t in named])
+    # ostida birorta savol bo'lmagan sarlavha (masalan, «41–48-MAVZULAR • TEST» kabi umumiy sarlavha) tashlanadi
+    starts = sorted(found)
+    drop = set()
     for k, i in enumerate(starts):
         end = starts[k + 1] if k + 1 < len(starts) else len(lines)
-        if any(QSTART_RE.match(lines[j]) for j in range(i + 1, end)):
-            keep.add(i)
-    mapped = [m for m in mapped if m[0] in keep]
-    drop = set(starts) - keep
-    by_line = {i: (name, raw) for i, name, raw in mapped}
-    first = min(by_line) if by_line else 0
+        if not any(QSTART_RE.match(lines[j]) for j in range(i + 1, end)):
+            drop.add(i)
+    first = min((i for i in starts if i not in drop), default=None)
+    if first is None and fan_line is None and forced is None:
+        return lines
+
+    # savol raqami 1 dan qayta boshlangan, lekin sarlavha yo'q — mavzu sarlavhasi tushib qolgan bo'lishi mumkin
+    live = {h for h in starts if h not in drop}
+    prev_n = None
+    for j in range(len(lines)):
+        if j in live:
+            prev_n = None
+            continue
+        n = qnums.get(j)
+        if n is None:
+            continue
+        if n == 1 and (prev_n or 0) > 1:
+            info["restart"].append(f"«{lines[j].strip()[:50]}» — savol raqami 1 dan qayta boshlandi, lekin oldida mavzu sarlavhasi yo'q")
+        prev_n = n
+
     out = [f"Fan: {book['subject']}"]
-    unknown, used = [], set()
+    used = set()
     for i, raw in enumerate(lines):
-        if i < first:
+        if first is not None and i < first:
             # sarlavhadan oldingi kirish qatorlari (fayl nomi, manba, izoh) — savol bo'lmasa tashlanadi
-            if QSTART_RE.match(raw) or re.match(r"^\s*[A-Da-d]\s*[\)\.]", raw):
+            if QSTART_RE.match(raw) or OPT_RE.match(raw) or not raw.strip():
                 out.append(raw)
             continue
-        if i in drop:
+        if i in drop or FAN_RE.match(raw):
             continue
-        if i in by_line:
-            name, rawh = by_line[i]
-            if name is None:
-                unknown.append(rawh[:80])
-                out.append(f"Mavzu: {rawh}")
+        if i in found:
+            st, t, cands = found[i]
+            rawh = raw.strip()
+            if st == "ok":
+                used.add(t["name"])
+                out.append(f"Mavzu: {t['name']}")
             else:
-                used.add(name)
-                out.append(f"Mavzu: {name}")
+                out.append(f"Mavzu: {rawh}")
+                info["ask"][norm(rawh)] = {"raw": rawh, "kind": st, "cands": [c["name"] for c in cands]}
             continue
-        if BOB_RE.match(raw.translate(_APOS)):
+        if BOB_RE.match(raw.translate(_APOS)) and not QSTART_RE.match(raw):
             continue
         out.append(raw)
-    notes = [f"📚 Darslik aniqlandi: {book['subject']} — {len(used)} ta mavzu ({book.get('book', '')}, {book.get('year', '')})."]
-    errors = [f"«{u}» sarlavhasi {book['subject']} mavzulariga mos kelmadi" for u in unknown[:5]]
-    return "\n".join(out), notes, errors
+    info["notes"].append(f"📚 {book['subject']}: {len(used)} ta mavzu aniqlandi ({book.get('book', '')}, {book.get('year', '')}).")
+    return out
+
+
+def annotate(text: str, subject: str | None = None):
+    """Sarlavhalarni «Fan:» / «Mavzu:» qatorlariga aylantiradi.
+    Matn «# Fayl: …» qatorlari bo'yicha qismlarga bo'linadi (ZIP yoki bir necha fayl) — har qism alohida aniqlanadi.
+    subject — admin tanlagan fan (darslik aniqlanmaganda).
+    Qaytaradi: (matn, izohlar, ogohlantirishlar, info). info: ask {norm(sarlavha): {raw, kind, cands}},
+    need_subject (darslik aniqlanmadi), books. Faylda «Mavzu:» qatorlari bo'lsa — matn o'zgarmaydi."""
+    info = {"ask": {}, "need_subject": False, "books": [], "notes": [], "restart": []}
+    if re.search(r"^\s*mavzu\s*[:=]", text or "", re.I | re.M):
+        return text, [], [], info
+    forced = book_by_subject(subject) if subject else None
+    lines = (text or "").split("\n")
+    parts, cur = [], []
+    for raw in lines:
+        if FILE_RE.match(raw) and cur:
+            parts.append(cur)
+            cur = []
+        cur.append(raw)
+    parts.append(cur)
+    out = []
+    for part in parts:
+        out.extend(_annotate_part(part, forced, info))
+    warns = []
+    for a in info["ask"].values():
+        if a["kind"] == "unknown":
+            warns.append(f"«{a['raw'][:80]}» sarlavhasi katalogdagi mavzularga mos kelmadi")
+        else:
+            warns.append(f"«{a['raw'][:80]}» sarlavhasi qaysi mavzu ekani aniq emas")
+    warns.extend(info["restart"][:10])
+    if len(info["restart"]) > 10:
+        warns.append(f"… va yana {len(info['restart']) - 10} joyda savol raqami 1 dan qayta boshlandi")
+    if info["need_subject"]:
+        warns.append("Fayl (yoki uning bir qismi) qaysi darslikka tegishli ekani aniqlanmadi.")
+    return "\n".join(out), info["notes"], warns, info

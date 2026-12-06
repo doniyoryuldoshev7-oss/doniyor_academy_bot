@@ -254,6 +254,39 @@ async def api_sr_green(request):
     return web.json_response({**st, "done": len(green)})
 
 
+async def api_sr_green_subject(request):
+    """Butun fan: har mavzudagi barcha 🟢 (shubhasiz) yangi savollarni birdan tasdiqlaydi (katta fayl yuklangandan keyin).
+    🟡/🔴 lar qoladi — admin faqat shularni birma-bir ko'radi."""
+    from .services import saralash
+
+    _err, _json = _helpers()
+    await _admin(request)
+    body = await _json(request)
+    sid = int(body.get("subject_id") or 0)
+    done = left = 0
+    async with SessionLocal() as s:
+        tids = set()
+        for model in (Question, OpenQuestion):
+            tids |= set((await s.scalars(
+                select(model.topic_id).join(Topic, Topic.id == model.topic_id)
+                .where(Topic.subject_id == sid, model.review.in_(saralash.PENDING)).distinct())).all())
+        for tid in sorted(tids):
+            st = await _topic_state(s, tid)
+            if st is None:
+                continue
+            green = [q for q in st["questions"] if q["level"] == "green" and q["review"] == "new"]
+            left += len(st["questions"]) - len(green)
+            qids = [q["id"] for q in green if q["kind"] == "q"]
+            oids = [q["id"] for q in green if q["kind"] == "o"]
+            for q in (await s.scalars(select(Question).where(Question.id.in_(qids or [0])))).all():
+                q.review, q.is_active = "ok", True
+            for o in (await s.scalars(select(OpenQuestion).where(OpenQuestion.id.in_(oids or [0])))).all():
+                o.review = "ok"
+            await s.commit()
+            done += len(green)
+    return web.json_response({"done": done, "left": left})
+
+
 async def api_sr_later_ok(request):
     """«Keyinroq» qoldirilganlarning hammasini tasdiqlash (oxirida bir marta so'raladi)."""
     _err, _json = _helpers()
@@ -420,6 +453,7 @@ def setup(app: web.Application) -> None:
     r.add_get("/api/sr/topic/{id:\\d+}", api_sr_topic)
     r.add_post("/api/sr/act", api_sr_act)
     r.add_post("/api/sr/green", api_sr_green)
+    r.add_post("/api/sr/green_subject", api_sr_green_subject)
     r.add_post("/api/sr/later_ok", api_sr_later_ok)
     r.add_post("/api/sr/toggle", api_sr_toggle)
     r.add_get("/api/sr/tr", api_sr_tr_list)

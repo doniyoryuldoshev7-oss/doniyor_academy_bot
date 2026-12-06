@@ -11,6 +11,7 @@ veb-ilovada (yoki aksincha) davom ettirish mumkin.
 
 from __future__ import annotations
 
+import asyncio
 import calendar
 import hashlib
 import hmac
@@ -573,9 +574,13 @@ async def api_import_extract(request: web.Request):
     try:
         from urllib.parse import unquote
 
-        text, notes = extract_text(unquote(name), data)
+        fname = unquote(name)
+        text, notes = await asyncio.to_thread(extract_text, fname, data)
     except ValueError as exc:
         return _err(str(exc))
+    if not text.lstrip().startswith("# Fayl:"):
+        # fayl nomi ham darslikni aniqlashga yordam beradi
+        text = f"# Fayl: {(fname or 'fayl').replace(chr(10), ' ')}\n{text}"
     return web.json_response({"text": text, "notes": notes})
 
 
@@ -588,7 +593,12 @@ async def _import_analyse(request: web.Request, body: dict):
     res = parse_text(str(body.get("text") or ""), auto_book=not tid)   # mavzu tanlanmagan bo'lsa — darslik fayldan aniqlanadi
     creator = is_full_admin(request["tg_id"]) or await can_add_questions(request["tg_id"])
     async with SessionLocal() as session:
-        _m, new_topics, rerrors = await resolve_topics(session, res, tid, creator, create=False)
+        _m, new_topics, rerrors = await resolve_topics(session, res, tid, creator, create=False, ask=not tid)
+    for u in res.unresolved:
+        # veb-ilovada mavzu tanlash oynasi hali yo'q: sarlavhani tuzatish yoki botdan yuklash kerak
+        near = f" Yaqini: «{u['cands'][0][1]}»." if u["cands"] else ""
+        rerrors.append(f"«{u['raw']}» ({u['n']} ta savol): mavzu aniq emas.{near} Sarlavhani tuzating "
+                       "yoki botdagi «📥 Savol yuklash → 🤖 Avtomatik» orqali yuklang — u yerda mavzuni tanlaysiz.")
     return res, tid, creator, new_topics, rerrors
 
 
@@ -619,7 +629,7 @@ async def api_import_save(request: web.Request):
     if rerrors:
         return _err(rerrors[0])
     async with SessionLocal() as session:
-        out = await save_parsed(session, tid, res, request["tg_id"], creator)
+        out = await save_parsed(session, tid, res, request["tg_id"], creator, ask=not tid)
     if out["errors"]:
         return _err(out["errors"][0])
     return web.json_response(out)

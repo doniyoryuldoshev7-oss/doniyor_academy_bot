@@ -50,6 +50,17 @@
   function subject(s, back) {
     const nodes = s.topics.map((t) => row(t.name,
       `${t.new} ta yangi` + (t.check ? ` (⚠️ ${t.check} tasi qaytgan)` : "") + (t.later ? ` · ${t.later} ta keyinroqqa qoldirilgan` : ""), () => topic(t.id, back)));
+    nodes.unshift(btn("alt small", "🟢 Butun fan bo'yicha shubhasizlarini tasdiqlash", () => confirmSheet(
+      "Butun fan bo'yicha tasdiqlaysizmi?",
+      `«${s.name}» fanining barcha mavzularida avto-tekshiruv muammo topmagan (🟢) yangi savollar o'quvchilarga chiqadi. 🟡 va 🔴 lar shu yerda qoladi — faqat shularni birma-bir ko'rasiz.\n\nEslatma: avto-tekshiruv faqat tuzilishni ko'radi, faktning to'g'riligini tekshira olmaydi.`,
+      "Ha, tasdiqlash", async () => {
+        if (busy) return; busy = true;
+        toast("⏳ Tekshirilmoqda…");
+        try { const r = await post("/api/sr/green_subject", { subject_id: s.id }); ok(); toast(`✅ ${r.done} ta savol tasdiqlandi · qoldi: ${r.left} ta`); }
+        catch (e) { toast(e.message); }
+        busy = false;
+        back();
+      })));
     screen(s.name, "Mavzuni tanlang:", back, ...nodes);
   }
 

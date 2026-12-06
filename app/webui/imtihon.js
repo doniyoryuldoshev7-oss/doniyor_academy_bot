@@ -371,7 +371,7 @@
     const out = el("div", {});
     const refresh = () => { saveDraft(); collect(stage); };
     const add = (chunk, note) => { buf.push(chunk); saveDraft(); toast(note || "Qabul qilindi"); collect(stage); };
-    const file = el("input", { type: "file", accept: ".txt,.docx,.xlsx", style: "display:none" });
+    const file = el("input", { type: "file", accept: ".txt,.docx,.xlsx,.zip", style: "display:none" });
     const pic = el("input", { type: "file", accept: "image/*", style: "display:none" });
     file.addEventListener("change", async () => {
       const f = file.files[0]; if (!f) return;
@@ -394,7 +394,7 @@
     if (msg) nodes.push(msg);
     nodes.push(el("div", { class: "card" }, el("div", { class: "hint", style: "white-space:pre-wrap" }, HELP[stage])), info, ta,
       btn("alt", "➕ Matnni qo'shish", () => { const v = ta.value; if (!v.trim()) return toast("Avval matn yozing."); add(v); }),
-      btn("alt", "📎 Fayl tanlash (.txt / .docx / .xlsx)", () => file.click()),
+      btn("alt", "📎 Fayl tanlash (.txt / .docx / .xlsx / .zip)", () => file.click()),
       btn("alt", "🖼 Rasm qo'shish (matn yozgan bo'lsangiz, rasmning ostiga yoziladi)", () => pic.click()), file, pic, out);
     {
       nodes.push(btn("", "✅ Tayyor — tekshirish", async () => {
