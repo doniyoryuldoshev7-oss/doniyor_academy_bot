@@ -24,13 +24,16 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-MAX_TEXT = 3_000_000
-MAX_QUESTIONS = 3000  # butun darslik bo'yicha FULL test bitta faylda
+log = logging.getLogger(__name__)
+
+MAX_TEXT = 6_000_000
+MAX_QUESTIONS = 10000  # butun fan (bir necha ming savol) bitta faylda
 MAX_FILE = 15 * 1024 * 1024
 
 IMG_DIR = Path("app/question_images")
@@ -194,6 +197,11 @@ class Parsed:
     open: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
+    # avtomatik rejim: aniq bo'lmagan sarlavhalar {norm(sarlavha): {raw, kind, cands}} va darslik aniqlanmadimi
+    ask: dict = field(default_factory=dict)
+    need_subject: bool = False
+    # resolve_topics(ask=True) to'ldiradi: admin hal qilishi kerak bo'lgan mavzular
+    unresolved: list = field(default_factory=list)
 
     @property
     def total(self) -> int:
@@ -575,7 +583,7 @@ def attach_tr(qs, trs, errors):
 # ---------------------------------------------------------------
 #  Umumiy
 # ---------------------------------------------------------------
-def parse_text(text: str, auto_book: bool = False) -> Parsed:
+def parse_text(text: str, auto_book: bool = False, subject: str | None = None) -> Parsed:
     """auto_book=True — «1-mavzu. …», «19–20-§. …» sarlavhalaridan darslik va mavzular avtomatik aniqlanadi
     (services/darsliklar.py). Faylda «Fan:»/«Mavzu:» qatorlari bo'lsa, ular ustun."""
     res = Parsed()
@@ -594,11 +602,13 @@ def parse_text(text: str, auto_book: bool = False) -> Parsed:
         try:
             from .darsliklar import annotate
 
-            text, book_notes, book_warn = annotate(text)
+            text, book_notes, book_warn, info = annotate(text, subject)
             res.warnings.extend(book_notes)
             res.warnings.extend(book_warn)
+            res.ask = info["ask"]
+            res.need_subject = info["need_subject"]
         except Exception:  # noqa: BLE001 — aniqlab bo'lmasa, oddiy yuklash davom etadi
-            pass
+            log.exception("darslikni aniqlash")
 
     blocks, cur, start = [], [], 1
     ctx = {"subject": None, "topic": None}
@@ -933,6 +943,8 @@ def extract_text(filename: str, data: bytes):
     warn = []
     if len(data) > MAX_FILE:
         raise ValueError("Fayl juda katta (15 MB dan oshmasin).")
+    if name.endswith(".zip"):
+        return _zip_text(data)
     if name.endswith(".docx"):
         try:
             from docx import Document
@@ -982,7 +994,52 @@ def extract_text(filename: str, data: bytes):
             except (UnicodeDecodeError, UnicodeError):
                 pass
         raise ValueError("Matn kodlashini o'qib bo'lmadi. Faylni UTF-8 qilib saqlang.")
-    raise ValueError("Faqat .txt, .docx, .xlsx yoki .csv fayl yuboring (yoki matnni to'g'ridan-to'g'ri yozing).")
+    raise ValueError("Faqat .txt, .docx, .xlsx, .csv yoki .zip fayl yuboring (yoki matnni to'g'ridan-to'g'ri yozing).")
+
+
+ZIP_TYPES = (".docx", ".txt", ".xlsx", ".csv", ".md")
+ZIP_MAX_FILES = 60
+ZIP_MAX_TOTAL = 60 * 1024 * 1024
+
+
+def _zip_text(data: bytes):
+    """ZIP ichidagi har bir .docx/.txt/.xlsx/.csv fayl nomi bo'yicha tartibda o'qiladi.
+    Har fayl oldiga «# Fayl: nomi» qatori qo'yiladi — darslik/mavzular har fayl uchun alohida aniqlanadi."""
+    import zipfile
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("ZIP faylni ochib bo'lmadi. Fayl buzilgan yoki .zip emas (.rar bo'lsa, .zip qilib qayta siqing).")
+    items = []
+    for info in zf.infolist():
+        nm = info.filename
+        base = nm.rsplit("/", 1)[-1]
+        if info.is_dir() or nm.startswith("__MACOSX/") or base.startswith((".", "~$")):
+            continue
+        if base.lower().endswith(ZIP_TYPES):
+            items.append(info)
+    if not items:
+        raise ValueError("ZIP ichida .docx, .txt, .xlsx yoki .csv fayl topilmadi.")
+    if len(items) > ZIP_MAX_FILES:
+        raise ValueError(f"ZIP ichida {ZIP_MAX_FILES} tadan ko'p fayl bo'lmasin (hozir {len(items)}).")
+    if sum(i.file_size for i in items) > ZIP_MAX_TOTAL:
+        raise ValueError("ZIP ichidagi fayllar juda katta (jami 60 MB dan oshmasin).")
+    items.sort(key=lambda i: [int(p) if p.isdigit() else p.casefold() for p in re.split(r"(\d+)", i.filename)])
+    chunks, warn = [], []
+    for info in items:
+        base = info.filename.rsplit("/", 1)[-1]
+        try:
+            text, w = extract_text(base, zf.read(info))
+        except ValueError as exc:
+            warn.append(f"{base}: {exc}")
+            continue
+        chunks.append(f"# Fayl: {base}\n{text}")
+        warn.extend(f"{base}: {x}" for x in w)
+    if not chunks:
+        raise ValueError("ZIP ichidagi fayllarning birortasi o'qilmadi.")
+    warn.insert(0, f"ZIP ichidan {len(chunks)} ta fayl o'qildi.")
+    return "\n\n".join(chunks), warn
 
 
 # ---------------------------------------------------------------
@@ -995,163 +1052,248 @@ def _nm(s):
     return norm(s)
 
 
-async def resolve_topics(session, res, default_topic_id, may_create=False, create=False):
+INBOX_NAME = "📥 Taqsimlanmagan savollar"
+
+
+def topic_key(sname, tname) -> str:
+    return f"{_nm(sname)}|{_nm(tname)}"
+
+
+async def resolve_topics(session, res, default_topic_id, may_create=False, create=False, overrides=None, ask=False):
     """Har bir savol uchun mavzu aniqlanadi.
 
     Qaytaradi: (xaritа {id(savol): topic_id}, yangi_mavzular [matn], xatolar [matn]).
     create=False — faqat tekshiradi (bazaga yozmaydi).
+    ask=True — topilmagan yoki shubhali mavzu xato emas: res.unresolved ga yoziladi (admin tanlaydi).
+    overrides — admin tanlovi {topic_key: topic_id | "inbox" | "new"}.
     """
     from sqlalchemy import select
 
     from ..models import Subject, Topic
+    from .darsliklar import _sim, topic_range, topic_title
 
+    overrides = overrides or {}
     subjects = (await session.scalars(select(Subject))).all()
     by_subj = {_nm(s.name): s for s in subjects}
-    topics = (await session.scalars(select(Topic))).all()
+    topics = list((await session.scalars(select(Topic))).all())
     cache, new_notes, errors, mapping = {}, [], [], {}
+    unres: dict[str, dict] = {}
+    res.unresolved = []
+
+    def in_subj(subj):
+        return [x for x in topics if x.subject_id == subj.id]
+
+    async def make(subj, name):
+        """Yangi mavzu (create=False bo'lsa — faqat belgi -1)."""
+        for x in in_subj(subj):
+            if _nm(x.name) == _nm(name):
+                return x.id
+        if not create:
+            return -1
+        nt = Topic(subject_id=subj.id, name=name.strip()[:200])
+        session.add(nt)
+        await session.flush()
+        topics.append(nt)
+        return nt.id
+
+    def cands_for(subj, tname, hint):
+        out, seen = [], set()
+        pool = in_subj(subj)
+        for nm in hint:
+            rng = topic_range(nm)
+            for x in pool:
+                if x.id not in seen and (_nm(x.name) == _nm(nm) or (rng and topic_range(x.name) == rng)):
+                    out.append(x)
+                    seen.add(x.id)
+                    break
+        if tname:
+            for sc, x in sorted(((_sim(tname, topic_title(x.name)), x) for x in pool), key=lambda z: -z[0])[:3]:
+                if sc > 0 and x.id not in seen:
+                    out.append(x)
+                    seen.add(x.id)
+        return [(x.id, x.name) for x in out[:4] if x.name != INBOX_NAME]
 
     for q in res.closed + res.open:
         sname, tname = q.get("subject"), q.get("topic")
-        key = (_nm(sname), _nm(tname))
+        key = topic_key(sname, tname)
         if key in cache:
             mapping[id(q)] = cache[key]
+            if key in unres:
+                unres[key]["n"] += 1
             continue
         tid = None
-        if not sname and not tname:
+        subj = by_subj.get(_nm(sname)) if sname else None
+        choice = overrides.get(key)
+        if choice is not None and subj is not None:
+            if choice == "inbox":
+                tid = await make(subj, INBOX_NAME)
+            elif choice == "new":
+                tid = await make(subj, tname or "Nomsiz mavzu")
+                new_notes.append(f"{subj.name} → {(tname or 'Nomsiz mavzu').strip()}")
+            else:
+                ok = next((x for x in topics if x.id == int(choice)), None)
+                tid = ok.id if ok is not None else None
+                if tid is None:
+                    errors.append(f"«{tname}»: tanlangan mavzu topilmadi (o'chirilgan bo'lishi mumkin)")
+        elif not sname and not tname:
             tid = default_topic_id
             if not tid:
                 errors.append(f"{q['line']}-qator: mavzu ko'rsatilmagan (Mavzu: … yozing yoki mavzuni tanlang)")
         elif not tname:
             tid = default_topic_id
-            if not tid:
+            if not tid and ask and subj is not None:
+                unres[key] = {"key": key, "subject": subj.name, "raw": "(mavzu sarlavhasi yo'q)", "kind": "unknown",
+                              "n": 1, "line": q["line"], "cands": []}
+            elif not tid:
                 errors.append(f"{q['line']}-qator: «Fan: {sname}» yozilgan, lekin «Mavzu: …» yo'q")
         else:
-            subj = by_subj.get(_nm(sname)) if sname else None
             if sname and subj is None:
                 errors.append(f"{q['line']}-qator: «{sname}» nomli fan topilmadi (fan botda oldindan bo'lishi kerak)")
+            elif ask and subj is not None and _nm(tname) in res.ask:
+                a = res.ask[_nm(tname)]
+                unres[key] = {"key": key, "subject": subj.name, "raw": a["raw"], "kind": a["kind"], "n": 1,
+                              "line": q["line"], "cands": cands_for(subj, tname, a["cands"])}
             else:
                 cands = [x for x in topics if _nm(x.name) == _nm(tname) and (subj is None or x.subject_id == subj.id)]
+                if not cands and subj is not None and topic_range(tname):
+                    # bazadagi nom katalogdagidan biroz farq qilsa ham raqami bir xil bo'lsa — o'sha mavzu
+                    cands = [x for x in in_subj(subj) if topic_range(x.name) == topic_range(tname)]
                 if len(cands) == 1:
                     tid = cands[0].id
                 elif len(cands) > 1:
-                    errors.append(f"{q['line']}-qator: «{tname}» mavzusi bir nechta fanda bor — «Fan: …» yozing")
+                    errors.append(f"{q['line']}-qator: «{tname}» mavzusi bir nechta — «Fan: …» yozing")
                 elif subj is None:
                     errors.append(f"{q['line']}-qator: «{tname}» mavzusi topilmadi — «Fan: …» ham yozing")
+                elif ask:
+                    unres[key] = {"key": key, "subject": subj.name, "raw": tname.strip(), "kind": "unknown", "n": 1,
+                                  "line": q["line"], "cands": cands_for(subj, tname, [])}
                 elif not may_create:
                     errors.append(f"{q['line']}-qator: «{tname}» mavzusi yo'q va yangi mavzu ochishga ruxsatingiz yo'q")
                 else:
-                    if create:
-                        nt = Topic(subject_id=subj.id, name=tname.strip()[:200])
-                        session.add(nt)
-                        await session.flush()
-                        topics.append(nt)
-                        tid = nt.id
-                    else:
-                        tid = -1
+                    tid = await make(subj, tname)
                     new_notes.append(f"{subj.name} → {tname.strip()}")
         cache[key] = tid
         mapping[id(q)] = tid
+    res.unresolved = sorted(unres.values(), key=lambda u: u["line"])
     return mapping, new_notes, errors
 
 
-async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_create: bool = False):
-    """Bazaga yozadi. Qaytaradi: dict(closed, open, dup, batch, new_topics, errors)."""
-    import json
+async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_create: bool = False,
+                      overrides=None, ask: bool = False, progress=None, chunk: int = 400):
+    """Bazaga yozadi. Qaytaradi: dict(closed, open, dup, batch, new_topics, errors).
+
+    Katta fayl bo'lib-bo'lib (chunk ta savoldan) yoziladi: har bo'lakdan keyin commit, yuklash partiyasi
+    (ImportBatch) birinchi bo'lakdan oldin ochiladi — yarim yo'lda xato bo'lsa ham kirganlari
+    «Yuklashlarim»dan bitta tugma bilan bekor qilinadi. progress(done, total) — har bo'lakdan keyin."""
     from datetime import datetime
 
     from sqlalchemy import select
 
-    from ..models import ImportBatch, OpenQuestion, Question
+    from ..models import ImportBatch, OpenQuestion, Question, Topic
+    from . import saralash
 
-    mapping, new_notes, errors = await resolve_topics(session, res, default_topic_id, may_create, create=True)
+    mapping, new_notes, errors = await resolve_topics(session, res, default_topic_id, may_create, create=True,
+                                                      overrides=overrides, ask=ask)
+    if not errors and res.unresolved:
+        errors = [f"«{u['raw']}» uchun mavzu tanlanmagan" for u in res.unresolved]
     if errors:
         await session.rollback()
         return {"closed": 0, "open": 0, "dup": 0, "batch": None, "new_topics": [], "errors": errors}
+    inbox = set()
+    for tid in set(mapping.values()):
+        t = await session.get(Topic, tid)
+        if t is not None and t.name == INBOX_NAME:
+            inbox.add(tid)
+    batch = ImportBatch(user_tg_id=uid, closed_ids="[]", open_ids="[]", created_at=datetime.utcnow())
+    session.add(batch)
+    await session.commit()
+    batch_id = batch.id
+    on = await saralash.enabled()
 
     have, have_open = {}, {}
 
     async def _have(tid):
         if tid not in have:
-            have[tid] = {compact(x or "") for x in (await session.scalars(select(Question.text).where(Question.topic_id == tid))).all()}
-            have_open[tid] = {compact(x or "") for x in (await session.scalars(select(OpenQuestion.stem).where(OpenQuestion.topic_id == tid))).all()}
+            have[tid] = {compact(t or ""): i for i, t in (await session.execute(
+                select(Question.id, Question.text).where(Question.topic_id == tid))).all()}
+            have_open[tid] = {compact(x or "") for x in (await session.scalars(
+                select(OpenQuestion.stem).where(OpenQuestion.topic_id == tid))).all()}
 
-    added_c, added_o, dup = [], [], 0
-    dup_tr, new_tr = [], []
-    for q in res.closed:
-        tid = mapping[id(q)]
-        await _have(tid)
-        k = compact(q["text"])
-        if k in have[tid]:
-            dup += 1
-            if q.get("tr"):
-                dup_tr.append((tid, k, q["tr"]))
-            continue
-        have[tid].add(k)
-        o = q["options"]
-        row = Question(
-            topic_id=tid, text=q["text"], image_path=image_ref(q["image"]) if q.get("image") else None,
-            question_mode="closed",
-            option_a=o["A"], option_b=o["B"], option_c=o["C"], option_d=o["D"],
-            correct_option=q["correct"], correct_answer=o[q["correct"]],
-            explanation=with_source(q.get("explanation"), q.get("source")),
-        )
-        session.add(row)
-        added_c.append(row)
-        if q.get("tr"):
-            new_tr.append((row, q["tr"]))
-    for q in res.open:
-        tid = mapping[id(q)]
-        await _have(tid)
-        k = compact(q["stem"])
-        if k in have_open[tid]:
-            dup += 1
-            continue
-        have_open[tid].add(k)
-        row = OpenQuestion(topic_id=tid, stem=q["stem"],
-                           parts=open_parts_json(q, image_ref(q["image"]) if q.get("image") else None), created_by=uid)
-        session.add(row)
-        added_o.append(row)
-    from .saralash import hold_all
+    items = [("c", q) for q in res.closed] + [("o", q) for q in res.open]
+    total = len(items)
+    all_c, all_o = [], []
+    dup = tr_count = pending = 0
+    from .. import qtrans
 
-    pending = await hold_all(added_c)
-    pending += await hold_all(added_o)
-    await session.flush()
-    tr_count = 0
-    new_ids = {r.id for r in added_c}
-    if new_tr or dup_tr:
-        from .. import qtrans
-
-        for row, trs in new_tr:
-            for lang, d in trs.items():
-                await qtrans.upsert(session, row.id, lang, d["text"], d["options"], d.get("explanation"))
-                tr_count += 1
-        for tid_, k_, trs in dup_tr:
-            qid_ = None
-            for ex in (await session.scalars(select(Question).where(Question.topic_id == tid_))).all():
-                if ex.id not in new_ids and compact(ex.text or "") == k_:
-                    qid_ = ex.id
-                    break
-            if qid_ is None:
-                continue
-            for lang, d in trs.items():
-                await qtrans.upsert(session, qid_, lang, d["text"], d["options"], d.get("explanation"))
-                tr_count += 1
-    batch = ImportBatch(
-        user_tg_id=uid,
-        closed_ids=json.dumps([r.id for r in added_c]),
-        open_ids=json.dumps(
-            [{"id": r.id, "topic_id": r.topic_id, "stem": r.stem, "parts": r.parts, "by": r.created_by,
-              "rv": r.review or "ok"} for r in added_o],
-            ensure_ascii=False,
-        ),
-        created_at=datetime.utcnow(),
-    )
-    session.add(batch)
-    await session.flush()
-    batch_id = batch.id
-    await session.commit()
-    return {"closed": len(added_c), "open": len(added_o), "dup": dup, "tr": tr_count, "pending": pending,
-            "batch": batch_id, "new_topics": new_notes, "errors": []}
+    try:
+        for start in range(0, total, max(1, chunk)):
+            added_c, added_o, new_tr, dup_tr = [], [], [], []
+            for kind, q in items[start:start + chunk]:
+                tid = mapping[id(q)]
+                await _have(tid)
+                if kind == "c":
+                    k = compact(q["text"])
+                    if k in have[tid]:
+                        dup += 1
+                        if q.get("tr") and have[tid][k]:
+                            dup_tr.append((have[tid][k], q["tr"]))
+                        continue
+                    have[tid][k] = None
+                    o = q["options"]
+                    row = Question(
+                        topic_id=tid, text=q["text"], image_path=image_ref(q["image"]) if q.get("image") else None,
+                        question_mode="closed",
+                        option_a=o["A"], option_b=o["B"], option_c=o["C"], option_d=o["D"],
+                        correct_option=q["correct"], correct_answer=o[q["correct"]],
+                        explanation=with_source(q.get("explanation"), q.get("source")),
+                    )
+                    added_c.append(row)
+                    if q.get("tr"):
+                        new_tr.append((row, q["tr"]))
+                else:
+                    k = compact(q["stem"])
+                    if k in have_open[tid]:
+                        dup += 1
+                        continue
+                    have_open[tid].add(k)
+                    row = OpenQuestion(topic_id=tid, stem=q["stem"],
+                                       parts=open_parts_json(q, image_ref(q["image"]) if q.get("image") else None),
+                                       created_by=uid)
+                    added_o.append(row)
+                # saralash yoqilgan bo'lsa — hammasi, o'chiq bo'lsa ham «Taqsimlanmagan»ga tushgani tekshiruvga
+                if on or tid in inbox:
+                    saralash.hold(row)
+                    pending += 1
+                session.add(row)
+            await session.flush()
+            for row, trs in new_tr:
+                for lang, d in trs.items():
+                    await qtrans.upsert(session, row.id, lang, d["text"], d["options"], d.get("explanation"))
+                    tr_count += 1
+            for qid_, trs in dup_tr:
+                for lang, d in trs.items():
+                    await qtrans.upsert(session, qid_, lang, d["text"], d["options"], d.get("explanation"))
+                    tr_count += 1
+            all_c.extend(r.id for r in added_c)
+            all_o.extend({"id": r.id, "topic_id": r.topic_id, "stem": r.stem, "parts": r.parts, "by": r.created_by,
+                          "rv": r.review or "ok"} for r in added_o)
+            batch.closed_ids = json.dumps(all_c)
+            batch.open_ids = json.dumps(all_o, ensure_ascii=False)
+            await session.commit()
+            if progress is not None:
+                try:
+                    await progress(min(start + chunk, total), total)
+                except Exception:  # noqa: BLE001 — jarayon xabari yozilmasa ham saqlash davom etadi
+                    log.exception("import progress")
+    except Exception:  # noqa: BLE001
+        log.exception("savol yuklash: %s-bo'lakda xato", len(all_c) + len(all_o))
+        await session.rollback()
+        return {"closed": len(all_c), "open": len(all_o), "dup": dup, "tr": tr_count, "pending": pending,
+                "batch": batch_id, "new_topics": new_notes, "inbox": bool(inbox),
+                "errors": [f"Saqlash yarim yo'lda to'xtadi: {len(all_c) + len(all_o)} ta savol kirdi. "
+                           "Ularni «Yuklashlarim»dan bekor qilib, qayta yuklang."], "partial": True}
+    return {"closed": len(all_c), "open": len(all_o), "dup": dup, "tr": tr_count, "pending": pending,
+            "batch": batch_id, "new_topics": new_notes, "errors": [], "inbox": bool(inbox)}
 
 
 def _batch_counts(b):
