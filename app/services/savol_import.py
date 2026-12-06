@@ -1294,7 +1294,7 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
     items = [("c", q) for q in res.closed] + [("o", q) for q in res.open]
     total = len(items)
     all_c, all_o = [], []
-    dup = tr_count = pending = 0
+    dup = tr_count = pending = in_inbox = 0
     from .. import qtrans
 
     try:
@@ -1336,6 +1336,8 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
                 if on or tid in inbox:
                     saralash.hold(row)
                     pending += 1
+                if tid in inbox:
+                    in_inbox += 1
                 session.add(row)
             await session.flush()
             for row, trs in new_tr:
@@ -1361,11 +1363,11 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
         log.exception("savol yuklash: %s-bo'lakda xato", len(all_c) + len(all_o))
         await session.rollback()
         return {"closed": len(all_c), "open": len(all_o), "dup": dup, "tr": tr_count, "pending": pending,
-                "batch": batch_id, "new_topics": new_notes, "inbox": bool(inbox),
+                "batch": batch_id, "new_topics": new_notes, "inbox": in_inbox,
                 "errors": [f"Saqlash yarim yo'lda to'xtadi: {len(all_c) + len(all_o)} ta savol kirdi. "
                            "Ularni «Yuklashlarim»dan bekor qilib, qayta yuklang."], "partial": True}
     return {"closed": len(all_c), "open": len(all_o), "dup": dup, "tr": tr_count, "pending": pending,
-            "batch": batch_id, "new_topics": new_notes, "errors": [], "inbox": bool(inbox)}
+            "batch": batch_id, "new_topics": new_notes, "errors": [], "inbox": in_inbox}
 
 
 def _batch_counts(b):
