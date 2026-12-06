@@ -21,7 +21,7 @@ TR_WAIT = ("stale", "ai")
 
 def _visible():
     """Faol yoki saralashda kutayotgan savol (o'chirilganlarining tarjimasi ko'rsatilmaydi)."""
-    return Question.is_active.is_(True) | Question.review.in_(("new", "later"))
+    return Question.is_active.is_(True) | Question.review.in_(("new", "later", "check"))
 
 
 def _helpers():
@@ -59,7 +59,7 @@ async def api_sr_home(request):
                 select(model.topic_id, model.review, func.count(model.id))
                 .where(model.review.in_(saralash.PENDING)).group_by(model.topic_id, model.review))).all()
             for tid, rv, n in rows:
-                c = counts.setdefault(tid, {"new": 0, "later": 0})
+                c = counts.setdefault(tid, {"new": 0, "later": 0, "check": 0})
                 c[rv] += n
         topics = (await s.scalars(select(Topic).where(Topic.id.in_(list(counts) or [0])))).all()
         subj_ids = {t.subject_id for t in topics}
@@ -74,8 +74,9 @@ async def api_sr_home(request):
     out = []
     for sub in sorted(subjects, key=skey):
         ts = sorted(by_s.get(sub.id, []), key=tkey)
-        items = [{"id": t.id, "name": t.name, "new": counts[t.id]["new"], "later": counts[t.id]["later"]} for t in ts]
-        out.append({"id": sub.id, "name": sub.name, "topics": items,
+        items = [{"id": t.id, "name": t.name, "new": counts[t.id]["new"] + counts[t.id]["check"],
+                  "later": counts[t.id]["later"], "check": counts[t.id]["check"]} for t in ts]
+        out.append({"id": sub.id, "name": sub.name, "topics": items, "check": sum(x["check"] for x in items),
                     "pending": sum(x["new"] + x["later"] for x in items)})
     return web.json_response({"on": await saralash.enabled(), "ai": ai_tarjima.enabled(), "tr_total": tr_total,
                               "total": sum(x["pending"] for x in out), "subjects": out})
@@ -102,7 +103,10 @@ async def _topic_state(s, tid: int) -> dict | None:
                                                  (Question.is_active.is_(True)) | Question.review.in_(saralash.PENDING))
                           .order_by(Question.id))).all()
     pending = [q for q in qs if q.review in saralash.PENDING]
+    # o'quvchilar javobiga ko'ra qaytarilganlar birinchi
+    pending.sort(key=lambda q: (q.review != "check", q.id))
     trs = await _tr_map(s, [q.id for q in pending])
+    picks = await saralash.answer_picks(s, [q.id for q in pending])
     # takrorni qidirish: mavzudagi faol savollar + shu ro'yxatda undan oldingi kutayotganlar
     active = [(f"#{q.id}-savol (bazada)", q.text or "", saralash.right_text(q)) for q in qs if q.review == "ok" and q.is_active]
     seen: list[tuple[str, str, str]] = []
@@ -110,7 +114,9 @@ async def _topic_state(s, tid: int) -> dict | None:
     for n, q in enumerate(pending, 1):
         flags = saralash.audit_one(saralash.as_item(q), active + seen)
         seen.append((f"{n}-savol", q.text or "", saralash.right_text(q)))
-        out.append(_q_view(q, n, flags, trs, split_source, saralash))
+        v = _q_view(q, n, flags, trs, split_source, saralash)
+        v["stats"] = saralash.picks_line(picks.get(q.id), v["correct"])
+        out.append(v)
 
     oqs = (await s.scalars(select(OpenQuestion).where(OpenQuestion.topic_id == tid).order_by(OpenQuestion.id))).all()
     o_ok = [(f"#{o.id}-yozma savol (bazada)", o.stem or "") for o in oqs if (o.review or "ok") == "ok"]
@@ -172,6 +178,8 @@ async def _act_closed(s, q, act, ed, _err):
             q.explanation = f["explanation"]
             if changed and await qtrans.mark_stale(s, q.id):
                 note = "O'zbekcha matn o'zgardi: ru/en tarjimasi eskirgan deb belgilandi va o'quvchiga chiqmaydi. Uni «🌐 Tarjimalar»da yangilang."
+    if act == "ok" and q.review == "check":
+        await saralash.remember_ok(s, q)
     q.review = act
     q.is_active = act == "ok"
     if act == "ok" and (q.question_mode or "closed") == "closed" and q.correct_option:
@@ -202,7 +210,10 @@ async def api_sr_act(request):
             return _err("Bu savol allaqachon ko'rilgan yoki topilmadi.", 404)
         tid = q.topic_id
         ed = body.get("edit")
-        if act == "delete":
+        if act == "delete" and kind == "q" and q.review == "check":
+            # o'quvchilar javob bergan savol: tarixi (xatolar, statistika) buzilmasin — yashirin o'chiriladi
+            q.review, q.is_active = "del", False
+        elif act == "delete":
             await s.delete(q)
         elif kind == "o":
             if isinstance(ed, dict):

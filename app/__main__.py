@@ -340,6 +340,10 @@ async def main():
 
     limit_task = asyncio.create_task(limit_handlers.expiry_warn_loop(bot))
 
+    from .services.saralash import kalit_loop
+
+    kalit_task = asyncio.create_task(kalit_loop(bot))  # kaliti shubhali savollar → saralash
+
     # Qayta ishga tushishdan oldin boshlangan guruh testlarini tekshirish
     try:
         restored = await group_quiz.recover_active_group_quizzes(bot)
