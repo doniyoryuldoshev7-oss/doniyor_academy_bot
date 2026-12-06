@@ -112,6 +112,11 @@ def _bulk_normalize_text(value):
     return "\n".join(" ".join(line.split()) for line in (value or "").splitlines()).strip()
 
 
+def current_ans_ok(item):
+    """«Javob: B» qatori bo'lsa va shunday variant bor bo'lsa."""
+    return bool(item.get("ans")) and item["ans"] in item["options"]
+
+
 def _bulk_parse_questions(raw_text):
     from app.bulk_format_normalizer import normalize_bulk_questions
 
@@ -131,6 +136,7 @@ def _bulk_parse_questions(raw_text):
 
     current = None
     last_option = None
+    meta = None
 
     for line_no, raw_line in enumerate(
         raw_text.split("\n"),
@@ -156,10 +162,41 @@ def _bulk_parse_questions(raw_text):
                 "text": question_match.group(2).strip(),
                 "options": {},
                 "option_lines": {},
+                "exp": [],
+                "src": [],
+                "ans": None,
             }
 
             last_option = None
+            meta = None
             continue
+
+        # -------------------------
+        # Izoh: / Manba: / Javob: B (savol_import bilan bir xil)
+        # Ular variantga yopishib qolmasligi kerak.
+        # -------------------------
+
+        if current is not None:
+            from ...services.savol_import import ANS_RE, EXP_RE, SRC_RE
+
+            m_ans = ANS_RE.match(line)
+            m_exp = EXP_RE.match(line)
+            m_src = SRC_RE.match(line)
+
+            if m_ans:
+                current["ans"] = m_ans.group(1).upper()
+                meta = None
+                continue
+
+            if m_exp:
+                current["exp"].append(m_exp.group(1).strip())
+                meta = "exp"
+                continue
+
+            if m_src:
+                current["src"].append(m_src.group(1).strip())
+                meta = "src"
+                continue
 
         # -------------------------
         # A / B / C / D
@@ -198,7 +235,9 @@ def _bulk_parse_questions(raw_text):
             )
             continue
 
-        if last_option is None:
+        if meta is not None:
+            current[meta].append(line)
+        elif last_option is None:
             current["text"] += " " + line
         else:
             current["options"][last_option] += " " + line
@@ -274,6 +313,9 @@ def _bulk_parse_questions(raw_text):
             if is_correct:
                 correct_letters.append(letter)
 
+        if not correct_letters and current_ans_ok(item):
+            correct_letters.append(item["ans"])
+
         if len(correct_letters) == 0:
             errors.append(
                 f"{number}-savol: to'g'ri javob topilmadi. "
@@ -289,6 +331,13 @@ def _bulk_parse_questions(raw_text):
 
         else:
             item["correct"] = correct_letters[0]
+
+        from ...services.savol_import import with_source
+
+        item["explanation"] = with_source(
+            " ".join(" ".join(item.get("exp") or []).split()),
+            " ".join(" ".join(item.get("src") or []).split()),
+        )
 
     if errors:
         return questions, errors
@@ -487,11 +536,32 @@ async def bulk_question_topic(
         "</code>\n\n"
         "To'g'ri javob oxiriga "
         "<b>++</b>, <b>+++</b>, "
-        "<b>..</b> yoki <b>...</b> qo'ying.",
+        "<b>..</b> yoki <b>...</b> qo'ying "
+        "(yoki alohida qatorda <code>Javob: B</code>).\n\n"
+        "Ixtiyoriy: <code>Izoh: …</code>, <code>Manba: …</code> qatorlari; "
+        "tarjima kerak bo'lsa, o'zbekcha izoh/manbadan keyin "
+        "<code>RU:</code> va/yoki <code>EN:</code> bloklari (savol + A–D + izoh). "
+        "Faqat bitta til bo'lsa, shunchaki o'zbekcha yozing.",
         reply_markup=cancel_kb(),
     )
 
     await c.answer()
+
+
+def _bulk_analyse(raw_text):
+    """Matnni asosiy yuklovchi (savol_import.parse_text) bilan o'qiydi: Izoh, Manba, «Javob: B»,
+    RU:/EN: tarjima bloklari (uz/ru/en — qaysi tillar bo'lsa, o'shalar), ++ / ... belgilari.
+    Bir qatorga yozilgan «A) … B) … C) … D) …» variantlari avval alohida qatorlarga ajratiladi."""
+    from ...bulk_format_normalizer import _bulk_tokenize
+    from ...services.savol_import import parse_text
+
+    text = "\n".join(line for _, line in _bulk_tokenize(raw_text or ""))
+    # «...» belgisi (eski usul) → ++
+    text = re.sub(r"(?m)(\S)[ \t]+\.{2,}[ \t]*$", r"\1 ++", text)
+    return parse_text(text)
+
+
+_FATAL = ("Hech qanday", "juda uzun", "tadan ko'p", "Matn bo'sh")
 
 
 @router.message(AdminState.bulk_question_text)
@@ -511,81 +581,51 @@ async def bulk_question_text(
         )
         return
 
-    items, errors = _bulk_parse_questions(raw_text)
+    res = _bulk_analyse(raw_text)
+    errors = list(res.errors)
+    fatal = not res.closed or any(any(f in e for f in _FATAL) for e in errors)
 
+    n_ru = sum(1 for q in res.closed if "ru" in (q.get("tr") or {}))
+    n_en = sum(1 for q in res.closed if "en" in (q.get("tr") or {}))
+    parts = [
+        ("\u2705" if not errors else "\u26A0\uFE0F")
+        + f" <b>{len(res.closed)} ta savol aniqlandi.</b>"
+        + (f" Xato: {len(errors)} ta." if errors else "")
+    ]
+    if n_ru or n_en:
+        parts.append(f"\U0001F310 Tarjima: RU {n_ru} ta, EN {n_en} ta.")
     if errors:
-        shown = errors[:15]
+        parts.append("\n<b>Xatolar (bu savollar saqlanmaydi):</b>")
+        parts.extend("\u2022 " + html.escape(e) for e in errors[:12])
+        if len(errors) > 12:
+            parts.append(f"\u2026 va yana {len(errors) - 12} ta xato.")
+    if res.warnings:
+        parts.append("\n<b>Ogohlantirish:</b>")
+        parts.extend("\u2022 " + html.escape(w) for w in res.warnings[:5])
+    if res.closed:
+        parts.append("\nTo'g'ri javoblar:")
+        for i, q in enumerate(res.closed[:10], 1):
+            qt = q["text"] if len(q["text"]) <= 90 else q["text"][:87] + "..."
+            ans = q["options"][q["correct"]]
+            ans = ans if len(ans) <= 60 else ans[:57] + "..."
+            mark = (" \U0001F4DA" if q.get("source") else "") + (" \U0001F310" if q.get("tr") else "")
+            parts.append(f"<b>{i}.</b> {html.escape(qt)}\n   \u2705 {q['correct']}) {html.escape(ans)}{mark}")
+        if len(res.closed) > 10:
+            parts.append(f"\u2026 va yana {len(res.closed) - 10} ta.")
 
-        error_text = (
-            "\u274C <b>Savollar saqlanmadi.</b>\n\n"
-            "<b>Topilgan xatolar:</b>\n"
-        )
+    rows = []
+    if not fatal:
+        await state.update_data(bulk_raw_text=raw_text, bulk_count=len(res.closed))
+        await state.set_state(AdminState.bulk_question_confirm)
+        label = (f"\u2705 {len(res.closed)} ta savolni saqlash" if not errors
+                 else f"\u2705 Faqat to'g'rilarini saqlash ({len(res.closed)} ta)")
+        rows.append([InlineKeyboardButton(text=label, callback_data="adm:bulk_save")])
+        rows.append([InlineKeyboardButton(text="\u270F\uFE0F Matnni qayta yuborish", callback_data="adm:bulk_retry")])
+    else:
+        parts.append("\nMatnni tuzatib, qayta yuboring.")
+    rows.append([InlineKeyboardButton(text="\u274C Bekor qilish", callback_data="adm:cancel")])
 
-        for i, error in enumerate(shown, 1):
-            error_text += (
-                "\n"
-                + str(i)
-                + ". "
-                + html.escape(error)
-            )
-
-        if len(errors) > 15:
-            error_text += (
-                "\n\n... yana "
-                + str(len(errors) - 15)
-                + " ta xato."
-            )
-
-        error_text += (
-            "\n\nMatnni tuzatib, qayta yuboring."
-        )
-
-        await m.answer(
-            error_text,
-            reply_markup=cancel_kb(),
-        )
-        return
-
-    await state.update_data(
-        bulk_raw_text=raw_text,
-        bulk_count=len(items),
-    )
-
-    await state.set_state(
-        AdminState.bulk_question_confirm
-    )
-
-    keyboard = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=(
-                        "\u2705 "
-                        + str(len(items))
-                        + " ta savolni saqlash"
-                    ),
-                    callback_data="adm:bulk_save",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="\u270F\uFE0F Matnni qayta yuborish",
-                    callback_data="adm:bulk_retry",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="\u274C Bekor qilish",
-                    callback_data="adm:cancel",
-                )
-            ],
-        ]
-    )
-
-    await m.answer(
-        _bulk_preview_text(items),
-        reply_markup=keyboard,
-    )
+    await m.answer("\n".join(parts)[:4000], reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 @router.callback_query(
@@ -641,144 +681,102 @@ async def bulk_question_save(
         )
         return
 
-    items, errors = _bulk_parse_questions(
-        raw_text
-    )
+    from ...services.savol_import import save_parsed
 
-    if errors:
-        await state.set_state(
-            AdminState.bulk_question_text
-        )
-
-        await c.answer(
-            "Matnda xato aniqlandi. "
-            "Savollarni qayta yuboring.",
-            show_alert=True,
-        )
+    res = _bulk_analyse(raw_text)
+    res.open = []  # bu bo'lim faqat A–D savollar uchun
+    if not res.closed:
+        await state.set_state(AdminState.bulk_question_text)
+        await c.answer("Saqlanadigan savol yo'q. Savollarni qayta yuboring.", show_alert=True)
         return
 
-    async with SessionLocal() as db:
-        topic = await db.get(
-            Topic,
-            int(topic_id),
-        )
+    # bir marta bosilsa kifoya: ikki marta saqlanmasin
+    await state.update_data(bulk_raw_text=None)
+    try:
+        async with SessionLocal() as db:
+            topic = await db.get(Topic, int(topic_id))
+            if topic is None:
+                await c.answer("Mavzu topilmadi.", show_alert=True)
+                return
+            topic_name = topic.name
+            subject_obj = await db.get(Subject, topic.subject_id)
+            subject_name = subject_obj.name if subject_obj else "\u2014"
+            out = await save_parsed(db, int(topic_id), res, c.from_user.id, False)
+    except Exception:
+        logging.getLogger(__name__).exception("ommaviy savol saqlash")
+        await state.update_data(bulk_raw_text=raw_text)
+        await c.answer("Savollarni bazaga saqlashda xato yuz berdi.", show_alert=True)
+        return
 
-        if topic is None:
-            await c.answer(
-                "Mavzu topilmadi.",
-                show_alert=True,
-            )
-            return
+    if out["errors"]:
+        await state.update_data(bulk_raw_text=raw_text)
+        await state.set_state(AdminState.bulk_question_text)
+        await c.answer("Saqlanmadi: " + out["errors"][0][:150], show_alert=True)
+        return
 
-        questions = []
-
-        for item in items:
-            options = item["options"]
-            correct = item["correct"]
-
-            questions.append(
-                Question(
-                    topic_id=topic.id,
-                    text=item["text"],
-                    image_path=None,
-                    question_mode="closed",
-                    option_a=options["A"],
-                    option_b=options["B"],
-                    option_c=options["C"],
-                    option_d=options["D"],
-                    correct_option=correct,
-                    correct_answer=options[correct],
-                    explanation=None,
-                )
-            )
-
-        from ...services.saralash import hold_all
-
-        pending = await hold_all(questions)
-        db.add_all(questions)
-
-        try:
-            await db.commit()
-        except Exception:
-            await db.rollback()
-
-            await c.answer(
-                "Savollarni bazaga saqlashda xato yuz berdi.",
-                show_alert=True,
-            )
-            return
-
-        topic_name = topic.name
-
-        subject_obj = await db.get(Subject, topic.subject_id)
-        subject_name = subject_obj.name if subject_obj else "—"
-
-    saved_count = len(items)
+    saved_count = out["closed"]
 
     # --- Word avto-eksport (har bir yuklangan test uchun) ---
-    try:
-        from ...services.word_export import (
-            build_questions_docx,
-            export_filename,
-            items_from_bulk,
-        )
-        from ...services.test_archive import deliver_test_export
+    if saved_count:
+        try:
+            from ...services.word_export import (
+                build_questions_docx,
+                export_filename,
+                items_from_bulk,
+            )
+            from ...services.test_archive import deliver_test_export
+            from ...services.savol_import import with_source
 
-        export_items = items_from_bulk(items)
+            export_items = items_from_bulk([
+                {"text": q["text"], "options": q["options"], "correct": q["correct"],
+                 "correct_answer": q["options"][q["correct"]],
+                 "explanation": with_source(q.get("explanation"), q.get("source"))}
+                for q in res.closed
+            ])
 
-        docx_bytes = await asyncio.to_thread(
-            build_questions_docx,
-            subject_name=subject_name,
-            topic_name=topic_name,
-            items=export_items,
-        )
+            docx_bytes = await asyncio.to_thread(
+                build_questions_docx,
+                export_items,
+            )
 
-        await deliver_test_export(
-            bot=c.bot,
-            admin_chat_id=c.from_user.id,
-            data=docx_bytes,
-            filename=export_filename(subject_name, topic_name),
-            subject_name=subject_name,
-            topic_name=topic_name,
-            count=saved_count,
-            author=c.from_user.full_name,
-            note="Yangi yuklangan test — avtomatik eksport.",
-        )
-    except Exception as exc:
-        logging.getLogger(__name__).exception(
-            "Word avto-eksport xatosi: %s", exc
-        )
+            await deliver_test_export(
+                bot=c.bot,
+                admin_chat_id=c.from_user.id,
+                data=docx_bytes,
+                filename=export_filename(subject_name, topic_name),
+                subject_name=subject_name,
+                topic_name=topic_name,
+                count=saved_count,
+                author=c.from_user.full_name,
+                note="Yangi yuklangan test \u2014 avtomatik eksport.",
+            )
+        except Exception as exc:
+            logging.getLogger(__name__).exception(
+                "Word avto-eksport xatosi: %s", exc
+            )
     # --- /Word avto-eksport ---
 
     await state.clear()
 
-    done_keyboard = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="\u26A1 Shu mavzuga yana savol qo'shish",
-                    callback_data=f"adm:bulk_qtopic:{int(topic_id)}",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="\u2699\uFE0F Admin panel",
-                    callback_data="admin",
-                )
-            ],
-        ]
-    )
+    rows = []
+    if out.get("batch") and saved_count:
+        rows.append([InlineKeyboardButton(text="\u21A9\uFE0F Shu yuklashni bekor qilish",
+                                          callback_data=f"imq:undo:{out['batch']}")])
+    rows.append([InlineKeyboardButton(text="\u26A1 Shu mavzuga yana savol qo'shish",
+                                      callback_data=f"adm:bulk_qtopic:{int(topic_id)}")])
+    rows.append([InlineKeyboardButton(text="\u2699\uFE0F Admin panel", callback_data="admin")])
 
-    await c.message.edit_text(
-        "\u2705 <b>"
-        + str(saved_count)
-        + " ta savol muvaffaqiyatli qo'shildi!</b>\n\n"
-        "\U0001F4D6 Mavzu: <b>"
-        + html.escape(topic_name)
-        + "</b>"
-        + (f"\n\n🔎 {pending} ta savol saralashga tushdi: o'quvchilar ularni "
-           "✅ bosilgandan keyin ko'radi (veb-ilova → Admin panel → Saralash)." if pending else ""),
-        reply_markup=done_keyboard,
+    msg = (
+        f"\u2705 <b>{saved_count} ta savol saqlandi.</b>\n\n"
+        f"\U0001F4D6 Mavzu: <b>{html.escape(topic_name)}</b>"
     )
+    if out.get("dup"):
+        msg += f"\n\u267B\uFE0F Takror bo'lgani uchun o'tkazib yuborildi: {out['dup']} ta."
+    if out.get("tr"):
+        msg += f"\n\U0001F310 Tarjimalar saqlandi: {out['tr']} ta."
+    if out.get("pending"):
+        msg += (f"\n\n\U0001F50E {out['pending']} ta savol saralashga tushdi: o'quvchilar ularni "
+                "\u2705 bosilgandan keyin ko'radi (veb-ilova \u2192 Admin panel \u2192 Saralash).")
 
+    await c.message.edit_text(msg, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
     await c.answer()
