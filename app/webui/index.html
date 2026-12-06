@@ -814,7 +814,8 @@ async function importScreen() {
           const d = await api("/api/import/save", { method: "POST", body: JSON.stringify({ text: ta.value, topic_id: selT.value }) });
           ta.value = ""; out.replaceChildren(); saveBox.replaceChildren();
           const done = el("div", { class: "card" }, el("b", {}, `✅ Saqlandi: ${d.closed} yopiq, ${d.open} ochiq`),
-            d.dup ? el("div", { class: "hint" }, `♻️ Takror: ${d.dup} ta o'tkazib yuborildi`) : null);
+            d.dup ? el("div", { class: "hint" }, `♻️ Takror: ${d.dup} ta o'tkazib yuborildi`) : null,
+            d.pending ? el("div", { class: "hint" }, `🔎 ${d.pending} ta savol saralashga tushdi: o'quvchilar ularni siz ✅ bosganingizdan keyin ko'radi (Admin panel → Saralash).`) : null);
           if (d.batch) done.append(el("button", { class: "btn alt", onclick: async () => {
             try { const u = await api(`/api/import/undo/${d.batch}`, { method: "POST" }); toast(u.message); done.remove(); loadHist(); } catch (e) { toast(e.message); }
           } }, "↩️ Bekor qilish"));

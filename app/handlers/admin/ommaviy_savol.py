@@ -692,6 +692,9 @@ async def bulk_question_save(
                 )
             )
 
+        from ...services.saralash import hold_all
+
+        pending = await hold_all(questions)
         db.add_all(questions)
 
         try:
@@ -772,7 +775,9 @@ async def bulk_question_save(
         + " ta savol muvaffaqiyatli qo'shildi!</b>\n\n"
         "\U0001F4D6 Mavzu: <b>"
         + html.escape(topic_name)
-        + "</b>",
+        + "</b>"
+        + (f"\n\n🔎 {pending} ta savol saralashga tushdi: o'quvchilar ularni "
+           "✅ bosilgandan keyin ko'radi (veb-ilova → Admin panel → Saralash)." if pending else ""),
         reply_markup=done_keyboard,
     )
 
