@@ -609,7 +609,7 @@ async def _bg_save(msg: Message, uid: int, state: FSMContext, data: dict, res):
         msg_t += (f"\n🔎 {out['pending']} ta savol <b>saralashga</b> tushdi: o'quvchilar ularni "
                   "admin ✅ bosgandan keyin ko'radi (veb-ilova → Admin panel → Saralash).")
     if out.get("inbox"):
-        msg_t += "\n📥 Mavzusi aniqlanmaganlari «Taqsimlanmagan savollar» mavzusiga tushdi (Saralashda ko'rinadi)."
+        msg_t += f"\n📥 Mavzusi aniqlanmagan {out['inbox']} ta savol «Taqsimlanmagan savollar» mavzusiga tushdi (Saralashda ko'rinadi)."
     if out["new_topics"]:
         msg_t += "\n🆕 Yangi mavzu: " + esc("; ".join(sorted(set(out["new_topics"]))))
     rows = []

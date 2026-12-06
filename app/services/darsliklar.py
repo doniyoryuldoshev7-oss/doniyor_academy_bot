@@ -321,6 +321,11 @@ def _plain_head(lines, i) -> bool:
     return prv is None or bool(OPT_RE.match(prv) or META_RE.match(prv) or FILE_RE.match(prv))
 
 
+def _after_meta(lines, i) -> bool:
+    """Qator to'g'ridan-to'g'ri (bo'sh qatorsiz) «Izoh:/Manba:/Javob:» dan keyin keladi — izohning davomi bo'lishi mumkin."""
+    return i > 0 and bool(lines[i - 1].strip()) and bool(META_RE.match(lines[i - 1]))
+
+
 def _annotate_part(lines: list[str], forced, info) -> list[str]:
     """Bitta fayl (yoki bitta xabarlar to'plami) qismi. Sarlavhalar «Fan:»/«Mavzu:» qatorlariga aylanadi."""
     heads = _headings(lines)
@@ -360,7 +365,7 @@ def _annotate_part(lines: list[str], forced, info) -> list[str]:
         nxt = next((n for j, n in qnums.items() if j > i), None)
         prev = next((n for j, n in sorted(qnums.items(), reverse=True) if j < i), None)
         restart = nxt == 1 and (prev or 0) > 1
-        if named and named[0][0] >= 0.6:
+        if named and named[0][0] >= 0.6 and not _after_meta(lines, i):
             found[i] = ("ok", named[0][1], [])
         elif named and named[0][0] >= 0.3:
             found[i] = ("doubt", None, [t for _s, t in named])
@@ -393,10 +398,12 @@ def _annotate_part(lines: list[str], forced, info) -> list[str]:
 
     out = [f"Fan: {book['subject']}"]
     used = set()
+    # sarlavhadan oldingi kirish qatorlari (fayl nomi, kitob nomi) tashlanadi, lekin birinchi savoldan boshlab
+    # hammasi (izoh, manba, «Javob:») saqlanadi
+    q0 = next((j for j, x in enumerate(lines) if QSTART_RE.match(x)), len(lines))
     for i, raw in enumerate(lines):
-        if first is not None and i < first:
-            # sarlavhadan oldingi kirish qatorlari (fayl nomi, manba, izoh) — savol bo'lmasa tashlanadi
-            if QSTART_RE.match(raw) or OPT_RE.match(raw) or not raw.strip():
+        if first is not None and i < first and i < q0:
+            if not raw.strip():
                 out.append(raw)
             continue
         if i in drop or FAN_RE.match(raw):
