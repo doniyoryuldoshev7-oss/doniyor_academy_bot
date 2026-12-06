@@ -1111,6 +1111,9 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
                            parts=open_parts_json(q, image_ref(q["image"]) if q.get("image") else None), created_by=uid)
         session.add(row)
         added_o.append(row)
+    from .saralash import hold_all
+
+    pending = await hold_all(added_c)
     await session.flush()
     tr_count = 0
     new_ids = {r.id for r in added_c}
@@ -1145,7 +1148,7 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
     await session.flush()
     batch_id = batch.id
     await session.commit()
-    return {"closed": len(added_c), "open": len(added_o), "dup": dup, "tr": tr_count,
+    return {"closed": len(added_c), "open": len(added_o), "dup": dup, "tr": tr_count, "pending": pending,
             "batch": batch_id, "new_topics": new_notes, "errors": []}
 
 
@@ -1195,6 +1198,9 @@ async def undo_batch(session, batch_id: int, uid: int, is_admin: bool):
     oids = [x["id"] if isinstance(x, dict) else x for x in oitems]
     if cids:
         await session.execute(update(Question).where(Question.id.in_(cids)).values(is_active=False))
+        # saralashda kutayotganlari ham navbatdan chiqadi
+        await session.execute(update(Question).where(Question.id.in_(cids), Question.review.in_(("new", "later")))
+                              .values(review="undo"))
     if oids:
         await session.execute(delete(OpenQuestion).where(OpenQuestion.id.in_(oids)))
     b.undone = True
@@ -1220,7 +1226,9 @@ async def redo_batch(session, batch_id: int, uid: int, is_admin: bool):
     if any(not isinstance(x, dict) for x in oitems):
         return False, "Bu yuklashdagi ochiq savollarni tiklab bo'lmaydi (eski yuklash)."
     if cids:
-        await session.execute(update(Question).where(Question.id.in_(cids)).values(is_active=True))
+        # faqat tasdiqlanganlari o'quvchilarga qaytadi; saralanmaganlari yana saralashga tushadi
+        await session.execute(update(Question).where(Question.id.in_(cids), Question.review == "ok").values(is_active=True))
+        await session.execute(update(Question).where(Question.id.in_(cids), Question.review == "undo").values(review="new"))
     rows = []
     for x in oitems:
         row = OpenQuestion(topic_id=x["topic_id"], stem=x["stem"], parts=x["parts"], created_by=x.get("by", uid))

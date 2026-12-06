@@ -39,6 +39,8 @@ class Topic(Base):
 class Question(Base):
     __tablename__ = "questions"
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=__import__("sqlalchemy").true())
+    # Saralash holati (app/services/saralash.py): ok | new | later | undo
+    review: Mapped[str] = mapped_column(String(10), default="ok", server_default="ok")
 
     id: Mapped[int] = mapped_column(primary_key=True)
 

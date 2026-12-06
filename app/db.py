@@ -114,6 +114,20 @@ async def init_db():
                     "is_active BOOLEAN NOT NULL DEFAULT 1"
                 ))
 
+        # questions.review — saralash holati (eski savollar «ok», ya'ni tasdiqlangan)
+        if database_url.startswith("postgresql+asyncpg://"):
+            await conn.execute(text(
+                "ALTER TABLE questions ADD COLUMN IF NOT EXISTS "
+                "review VARCHAR(10) NOT NULL DEFAULT 'ok'"
+            ))
+        else:
+            _cols = await conn.execute(text("PRAGMA table_info(questions)"))
+            if "review" not in {r[1] for r in _cols.fetchall()}:
+                await conn.execute(text(
+                    "ALTER TABLE questions ADD COLUMN "
+                    "review VARCHAR(10) NOT NULL DEFAULT 'ok'"
+                ))
+
         # users jadvaliga group_name ustunini qo'shish
         if database_url.startswith("postgresql+asyncpg://"):
             await conn.execute(

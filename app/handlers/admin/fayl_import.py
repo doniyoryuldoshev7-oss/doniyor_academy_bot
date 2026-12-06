@@ -447,6 +447,7 @@ async def import_document(m: Message, state: FSMContext):
         async with SessionLocal() as s:
             subject_cache = {}
             topic_cache = {}
+            held_rows = []
 
             for item in valid:
                 subject_name = item["subject"]
@@ -522,8 +523,7 @@ async def import_document(m: Message, state: FSMContext):
                         / image_path_value
                     ).as_posix()
 
-                s.add(
-                    Question(
+                held = Question(
                         topic_id=topic.id,
                         text=item["question"],
                         image_path=image_path_value,
@@ -540,8 +540,12 @@ async def import_document(m: Message, state: FSMContext):
                             "explanation"
                         ],
                     )
-                )
+                s.add(held)
+                held_rows.append(held)
 
+            from ...services.saralash import hold_all
+
+            pending = await hold_all(held_rows)
             await s.commit()
 
         await state.clear()
@@ -550,7 +554,9 @@ async def import_document(m: Message, state: FSMContext):
             "<b>IMPORT MUVAFFAQIYATLI!</b>\n\n"
             f"Qo'shilgan savollar: "
             f"<b>{len(valid)}</b>\n"
-            "Fan va mavzular avtomatik bog'landi.",
+            "Fan va mavzular avtomatik bog'landi."
+            + (f"\n🔎 {pending} ta savol saralashga tushdi: o'quvchilar ularni "
+               "✅ bosilgandan keyin ko'radi (veb-ilova → Admin panel → Saralash)." if pending else ""),
             reply_markup=admin_menu(),
         )
 

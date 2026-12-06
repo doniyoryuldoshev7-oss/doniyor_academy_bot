@@ -383,6 +383,9 @@ async def cb_save(c: CallbackQuery, state: FSMContext):
         msg += f"\n♻️ Takror bo'lgani uchun o'tkazib yuborildi: {out['dup']} ta."
     if out.get("tr"):
         msg += f"\n🌐 Tarjimalar saqlandi: {out['tr']} ta."
+    if out.get("pending"):
+        msg += (f"\n🔎 {out['pending']} ta savol <b>saralashga</b> tushdi: o'quvchilar ularni "
+                "admin ✅ bosgandan keyin ko'radi (veb-ilova → Admin panel → Saralash).")
     if out["new_topics"]:
         msg += "\n🆕 Yangi mavzu: " + esc("; ".join(sorted(set(out["new_topics"]))))
     rows = []

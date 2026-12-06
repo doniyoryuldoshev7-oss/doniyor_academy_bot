@@ -160,7 +160,7 @@ async def save_rows(valid: list[dict]) -> int:
     from ..models import Question, Subject, Topic
 
     async with SessionLocal() as s:
-        subject_cache, topic_cache = {}, {}
+        subject_cache, topic_cache, rows = {}, {}, []
         for item in valid:
             sname, tname = item["subject"], item["topic"]
             subject = subject_cache.get(sname.casefold())
@@ -181,10 +181,15 @@ async def save_rows(valid: list[dict]) -> int:
                     await s.flush()
                 topic_cache[tkey] = topic
             image_path = (Path("app/question_images") / Path(item["image"]).name).as_posix() if item["image"] else None
-            s.add(Question(
+            q = Question(
                 topic_id=topic.id, text=item["question"], image_path=image_path, question_mode=item["mode"],
                 option_a=item["a"], option_b=item["b"], option_c=item["c"], option_d=item["d"],
                 correct_option=item["correct"], correct_answer=item["correct_answer"], explanation=item["explanation"],
-            ))
+            )
+            s.add(q)
+            rows.append(q)
+        from .saralash import hold_all
+
+        await hold_all(rows)
         await s.commit()
     return len(valid)
