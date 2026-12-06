@@ -43,13 +43,13 @@
       })));
     if (d.tr_total) nodes.push(row(`🌐 Tarjimalar (${d.tr_total})`, "Eskirgan yoki AI taklif qilgan ru/en tarjimalar", () => trScreen(() => home(back), [])));
     if (!d.total) nodes.push(good("Saralashni kutayotgan savol yo'q."));
-    for (const s of d.subjects) nodes.push(row(s.name, `${s.pending} ta savol kutmoqda`, () => subject(s, () => home(back))));
+    for (const s of d.subjects) nodes.push(row(s.name, `${s.pending} ta savol kutmoqda` + (s.check ? ` · ⚠️ ${s.check} tasi o'quvchilar javobiga ko'ra qaytgan` : ""), () => subject(s, () => home(back))));
     screen("🔎 Saralash", d.total ? `Kutayotgan savollar: ${d.total} ta` : null, back, ...nodes);
   }
 
   function subject(s, back) {
     const nodes = s.topics.map((t) => row(t.name,
-      `${t.new} ta yangi` + (t.later ? ` · ${t.later} ta keyinroqqa qoldirilgan` : ""), () => topic(t.id, back)));
+      `${t.new} ta yangi` + (t.check ? ` (⚠️ ${t.check} tasi qaytgan)` : "") + (t.later ? ` · ${t.later} ta keyinroqqa qoldirilgan` : ""), () => topic(t.id, back)));
     screen(s.name, "Mavzuni tanlang:", back, ...nodes);
   }
 
@@ -152,10 +152,10 @@
       try { d = await api(`/api/sr/topic/${tid}`); } catch (e) { return fail(e, back); }
     }
     const here = (nd, lm) => topic(tid, back, nd, lm === undefined ? laterMode : lm);
-    const fresh = d.questions.filter((q) => q.review === "new");
+    const fresh = d.questions.filter((q) => q.review === "new" || q.review === "check");
     const later = d.questions.filter((q) => q.review === "later");
     const cnt = { green: 0, yellow: 0, red: 0 };
-    for (const q of fresh) cnt[q.level]++;
+    for (const q of fresh) if (q.review === "new") cnt[q.level]++;
     const sub = `${d.subject} · ${d.name}`;
     const act = async (url, body, msg) => {
       if (busy) return; busy = true;
@@ -200,6 +200,10 @@
       el("b", {}, `${DOT[q.level]} ${q.n}-savol` + (q.kind === "o" ? " · ✍️ yozma javobli" : "")),
       q.flags.length ? el("div", { class: "hint pre", style: "margin-top:6px" }, q.flags.map((f) => "• " + f).join("\n"))
         : el("div", { class: "hint", style: "margin-top:6px" }, "Avto-tekshiruv muammo topmadi.")));
+    if (q.review === "check") nodes.push(el("div", { class: "card hint pre" },
+      "⚠️ Bu savol o'quvchilar javobiga ko'ra qaytarildi: ko'pchilik bitta xato variantni tanlayapti. To'g'ri javob (kalit) to'g'ri belgilanganini tekshiring. Siz tasdiqlaguningizcha savol testlarda chiqmaydi." +
+      (q.stats ? "\n\n" + q.stats : "")));
+    else if (q.stats) nodes.push(el("div", { class: "hint" }, q.stats));
     qBody(q, nodes);
     nodes.push(trBlock(q, () => here(null)));
 
@@ -209,7 +213,7 @@
       btn("alt grow", "✏️ Tahrirlash", () => editForm(q, tid, back, d, laterMode))));
     nodes.push(el("div", { class: "row" },
       laterMode ? null : btn("alt grow", "⏭ Keyinroq", () => act("/api/sr/act", body("later"))),
-      btn("alt grow", "🗑 O'chirish", () => confirmSheet("Savolni o'chirasizmi?", "Savol butunlay o'chiriladi (o'quvchilar uni hali ko'rmagan).",
+      btn("alt grow", "🗑 O'chirish", () => confirmSheet("Savolni o'chirasizmi?", q.review === "check" ? "Savol testlardan olib tashlanadi. O'quvchilarning eski natijalari saqlanib qoladi." : "Savol butunlay o'chiriladi (o'quvchilar uni hali ko'rmagan).",
         "Ha, o'chirish", () => act("/api/sr/act", body("delete"), "🗑 O'chirildi")))));
     screen("🔎 Saralash", sub, laterMode ? () => here(d, false) : back, ...nodes);
   }

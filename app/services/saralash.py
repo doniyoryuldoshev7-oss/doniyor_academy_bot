@@ -6,6 +6,7 @@ Holat `questions.review` ustunida:
     ok     — tasdiqlangan (eski savollar ham shu; o'quvchilar ko'radi, agar is_active bo'lsa)
     new    — yangi, hali ko'rilmagan (is_active = False, o'quvchi ko'rmaydi)
     later  — «keyinroq» (is_active = False)
+    check  — o'quvchilar javobiga ko'ra kaliti shubhali, saralashga qaytarilgan (is_active = False)
     undo   — yuklash bekor qilingan, saralashdan ham chiqqan
 
 Tekshiruvdagi savol `is_active = False` bo'lgani uchun botning va veb-ilovaning barcha
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 import re
 
-PENDING = ("new", "later")
+PENDING = ("new", "later", "check")
 KV_KEY = "saralash_on"
 
 _APOS = "'’ʻ`‘"
@@ -256,3 +257,102 @@ def audit_open(v: dict, others: list[tuple[str, str]]) -> list[tuple[str, str]]:
                 f.append(("yellow", f"{name}ga o'xshash"))
                 break
     return f
+
+
+# ---------------------------------------------------------------
+#  3-paket: kaliti shubhali savollar o'zi saralashga qaytadi
+# ---------------------------------------------------------------
+def _ok_key(qid: int) -> str:
+    return f"sr_kalit_ok:{int(qid)}"
+
+
+async def answer_picks(session, qids) -> dict[int, dict]:
+    """{qid: {"n": jami javob, "A": .., "B": .., "C": .., "D": ..}} — o'quvchilar tanlovi (AnswerLog)."""
+    from sqlalchemy import case, func, select
+
+    from ..models import AnswerLog
+
+    qids = [int(x) for x in qids or []]
+    if not qids:
+        return {}
+    cols = [func.sum(case((AnswerLog.selected_option == L, 1), else_=0)) for L in "ABCD"]
+    rows = (await session.execute(select(AnswerLog.question_id, func.count(AnswerLog.id), *cols)
+                                  .where(AnswerLog.question_id.in_(qids)).group_by(AnswerLog.question_id))).all()
+    return {r[0]: {"n": int(r[1] or 0), **{L: int(r[2 + i] or 0) for i, L in enumerate("ABCD")}} for r in rows}
+
+
+def picks_line(p: dict | None, key: str) -> str:
+    """«📊 40 ta javob: A 5% · B 70% · C 20% · D 5% (kalit C)»"""
+    if not p or not p.get("n"):
+        return ""
+    n = p["n"]
+    parts = " · ".join(f"{L} {round(100 * p.get(L, 0) / n)}%" for L in "ABCD")
+    return f"📊 O'quvchilar: {n} ta javob — {parts} (kalit {key or '—'})"
+
+
+async def remember_ok(session, q) -> None:
+    """Admin «check» savolini tasdiqladi: shu paytdagi javoblar soni eslab qolinadi — javoblar ikki baravar
+    ko'paymaguncha shu savol qayta qaytarilmaydi."""
+    from .kv import kv_set
+
+    p = (await answer_picks(session, [q.id])).get(q.id) or {}
+    try:
+        await kv_set(_ok_key(q.id), str(p.get("n", 0)))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def send_back(session) -> list[int]:
+    """«Savollar sifati»dagi «kaliti shubhali» savollarni saralashga qaytaradi. → qaytarilganlar id lari."""
+    from .kv import kv_get
+    from .question_stats import KIND_SUSPECT, question_stats
+
+    out = []
+    from ..models import Question
+
+    for st in await question_stats(session):
+        if KIND_SUSPECT not in st.kinds:
+            continue
+        prev = await kv_get(_ok_key(st.question_id))
+        if prev and prev.isdigit() and st.answers < 2 * max(1, int(prev)):
+            continue  # admin allaqachon ko'rib tasdiqlagan
+        q = await session.get(Question, st.question_id)
+        if q is None or not q.is_active or (q.review or "ok") != "ok":
+            continue
+        q.review, q.is_active = "check", False
+        out.append(q.id)
+    if out:
+        await session.commit()
+    return out
+
+
+async def kalit_loop(bot) -> None:
+    """Har 6 soatda: kaliti shubhali savollar saralashga qaytadi, adminlarga bitta xabar."""
+    import asyncio
+    import logging
+
+    from ..db import SessionLocal
+
+    log = logging.getLogger(__name__)
+    await asyncio.sleep(300)
+    while True:
+        try:
+            if await enabled():
+                async with SessionLocal() as s:
+                    ids = await send_back(s)
+                if ids:
+                    log.info("Saralash: kaliti shubhali %s ta savol qaytarildi: %s", len(ids), ids[:20])
+                    from .admin_ogoh import notify_admins
+
+                    await notify_admins(
+                        bot,
+                        f"⚠️ <b>{len(ids)} ta savol saralashga qaytarildi</b>\n\n"
+                        "O'quvchilarning ko'pchiligi bitta xato variantni tanlayapti — kalit noto'g'ri "
+                        "belgilangan bo'lishi mumkin. Siz tekshirguningizcha bu savollar testlarda chiqmaydi.\n\n"
+                        "Veb-ilova → Admin panel → 🔎 Saralash.",
+                        key="saralash_kalit",
+                        cooldown=60,
+                    )
+        except Exception:  # noqa: BLE001
+            log.exception("Saralash: kalit tekshiruvi")
+        await asyncio.sleep(6 * 3600)
