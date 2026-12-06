@@ -111,11 +111,6 @@ def audit_one(q: dict, others: list[tuple[str, str, str]]) -> list[tuple[str, st
             f.append(("red", "bir xil variantlar bor"))
     if ans < 0 and not open_q:
         f.append(("red", "to'g'ri javob belgilanmagan"))
-    exp, src = split_source(q.get("explanation"))
-    if not src:
-        f.append(("yellow", "manba yo'q (sinf, darslik, yil, bet)"))
-    if not exp:
-        f.append(("yellow", "izoh yo'q"))
     if image_only:
         return f
     if open_q:
@@ -242,10 +237,6 @@ def audit_open(v: dict, others: list[tuple[str, str]]) -> list[tuple[str, str]]:
             f.append(("red", f"{i}-qismning savoli yo'q"))
     if not stem and not v.get("img"):
         f.append(("yellow", "savol matni (kirish qismi) yo'q"))
-    if not v.get("source"):
-        f.append(("yellow", "manba yo'q (sinf, darslik, yil, bet)"))
-    if not v.get("explanation"):
-        f.append(("yellow", "izoh yo'q"))
     if stem and BANNED.search(stem):
         f.append(("yellow", "taqiqlangan ibora («Darslikka ko'ra» kabi)"))
     if stem:
