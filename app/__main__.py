@@ -87,6 +87,15 @@ async def main():
 
     await ensure_indexes()
 
+    # Ro'yxat jadvali/ustunlari ishga tushishda bir marta tayyorlanadi
+    # (birinchi /start ichida qilinsa, users jadvali qulfida qotib qolardi)
+    from .handlers.royxat import ensure_schema as _royxat_schema
+
+    try:
+        await _royxat_schema()
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Ro'yxat sxemasi tayyorlanmadi: %s", exc)
+
     # rasm zaxirasi: yo'qolgan rasmlarni tiklash
     from .services.image_store import sync_images
 
