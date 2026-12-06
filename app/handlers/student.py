@@ -330,11 +330,22 @@ async def choose(c, state):
         )
         return
 
+    from ..services import izoh_rejim
+
+    izoh = await izoh_rejim.get(c.from_user.id)
+
     kb = [
         [
             InlineKeyboardButton(
                 text=f"\U0001F4DD Testni boshlash \u2014 {count} ta savol",
                 callback_data=f"quizsize:{tid}:{count}",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text=("\U0001F4A1 Izoh: har savoldan keyin" if izoh == "each" else "\U0001F4A1 Izoh: test oxirida")
+                + " (o\u2018zgartirish)",
+                callback_data=f"izohm:{tid}",
             )
         ],
         [
@@ -355,13 +366,24 @@ async def choose(c, state):
         c.message,
         f'\U0001F4D6 <b>{topic.name}</b>\n\n'
         f'Jami savollar: <b>{count}</b>\n\n'
-        'Test turini tanlang:',
+        + ('\U0001F4A1 Izoh va manba har javobdan keyin ko\u2018rsatiladi.\n\n' if izoh == "each"
+           else '\U0001F4A1 Izoh va manba test oxirida \u00abTest tafsilotlari\u00bbda ko\u2018rsatiladi.\n\n')
+        + 'Test turini tanlang:',
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=kb
         ),
     )
 
     await c.answer()
+
+
+@router.callback_query(F.data.startswith('izohm:'))
+async def izoh_mode_toggle(c, state):
+    """O'quvchi izoh rejimini o'zi tanlaydi: har savoldan keyin / test oxirida."""
+    from ..services import izoh_rejim
+
+    await izoh_rejim.set_mode(c.from_user.id, "end" if await izoh_rejim.get(c.from_user.id) == "each" else "each")
+    await choose(c, state)  # ekran yangi rejim bilan qayta chiziladi
 
 
 @router.callback_query(F.data.startswith('quizsize:'))
@@ -391,7 +413,10 @@ async def start(c, state):
     qs = random.sample(qs, max(1, min(size, len(qs))))
 
     await state.set_state(QuizState.active)
-    await state.update_data(topic_id=tid, qids=list(qs), index=0, correct=0, answered=0, selected=[])
+    from ..services import izoh_rejim
+
+    await state.update_data(topic_id=tid, qids=list(qs), index=0, correct=0, answered=0, selected=[],
+                            izoh=await izoh_rejim.get(c.from_user.id))
     await render(c, state)
     await c.answer('Test boshlandi! 🚀')
 
@@ -517,7 +542,7 @@ async def answer(c, state):
             f"To‘g‘ri javob: <b>{q.correct_option}) {opt(q, q.correct_option)}</b>"
         )
 
-    if q.explanation:
+    if q.explanation and d.get("izoh") != "end":
         result += f"\n\n💡 <b>Izoh:</b> {q.explanation}"
 
     if d["index"] + 1 >= len(d["qids"]):
@@ -629,6 +654,8 @@ async def quiz_finish(c, state):
 
     percentage = (correct / total * 100) if total else 0
 
+    izoh_end = d.get("izoh") == "end"
+
     grade = (
         "🏆 A'lo" if percentage >= 90
         else "🥇 Yaxshi" if percentage >= 70
@@ -644,11 +671,12 @@ async def quiz_finish(c, state):
         f"🎯 Natija: <b>{correct}/{total}</b>\n"
         f"📈 Foiz: <b>{pct_1(correct, total):.1f}%</b>\n"
         f"⭐ Ball: <b>+{correct}</b>\n"
-        f"🏅 Baho: <b>{grade}</b>\n",
+        f"🏅 Baho: <b>{grade}</b>\n"
+        + ("\n💡 Izoh va manbalar: «📖 Test tafsilotlari va izohlar» tugmasida.\n" if izoh_end else ""),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
                 [InlineKeyboardButton(
-                    text="📖 Test tafsilotlari",
+                    text="📖 Test tafsilotlari va izohlar" if izoh_end else "📖 Test tafsilotlari",
                     callback_data=f"attempt:{attempt.id}"
                 )],
                 [InlineKeyboardButton(

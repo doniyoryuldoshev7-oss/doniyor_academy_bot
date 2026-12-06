@@ -157,24 +157,45 @@
     const paint = () => box.replaceChildren(...sizes.map((n) =>
       el("button", { class: "btn small" + (n === size ? "" : " alt"), onclick: () => { size = n; paint(); } }, n === t.count ? `Hammasi (${n})` : String(n))));
     paint();
+    /* izoh rejimini o'quvchining o'zi tanlaydi (bot bilan umumiy sozlama) */
+    const izBox = el("div", { class: "row", style: "flex-wrap:wrap" });
+    const izInfo = el("div", { class: "card pre" });
+    const izPaint = () => {
+      izBox.replaceChildren(...[["each", "Har savoldan keyin"], ["end", "Test oxirida"]].map(([m, label]) =>
+        el("button", { class: "btn small grow" + (IZOH === m ? "" : " alt"), onclick: () => izSet(m) }, label)));
+      izInfo.textContent = IZOH === "end"
+        ? "ℹ️ Javobdan keyin faqat to'g'ri yoki xatoligi ko'rsatiladi. Izoh va manbalar test oxirida «Test tafsilotlari»da. Vaqt cheklanmagan."
+        : "ℹ️ Har javobdan keyin to'g'ri javob va izoh ko'rsatiladi. Vaqt cheklanmagan.";
+    };
+    const izSet = async (m) => {
+      if (m === IZOH) return;
+      const old = IZOH; IZOH = m; izPaint();
+      try { IZOH = (await api("/api/s/izoh", { method: "POST", body: JSON.stringify({ mode: m }) })).mode; }
+      catch (e) { IZOH = old; toast(e.message); }
+      izPaint();
+    };
+    izPaint();
+    api("/api/s/izoh").then((r) => { IZOH = r.mode; izPaint(); }).catch(() => {});
     screen(t.name, `Jami savollar: ${t.count}`, () => topics(sid),
       el("div", { class: "card" }, el("div", { class: "hint", style: "margin-bottom:8px" }, "Nechta savol:"), box),
-      el("div", { class: "card pre" }, "ℹ️ Har javobdan keyin to'g'ri javob va izoh ko'rsatiladi. Vaqt cheklanmagan."),
+      el("div", { class: "card" }, el("div", { class: "hint", style: "margin-bottom:8px" }, "💡 Izoh va manba qachon ko'rsatilsin:"), izBox),
+      izInfo,
       el("button", { class: "btn", onclick: () => startQuiz(t.id, size) }, icon("play"), "Testni boshlash"));
   }
 
-  const Q = { topic: null, qs: [], i: 0, ans: {}, busy: false };
+  let IZOH = "each";
+  const Q = { topic: null, qs: [], i: 0, ans: {}, busy: false, izoh: "each" };
   /* Tugallanmagan testni shu qurilmada saqlash (botdagi «Davom ettirish» kabi): ilova yopilsa ham yo'qolmaydi */
   const QKEY = () => "quiz_resume_v1_" + (((window.Telegram || {}).WebApp || {}).initDataUnsafe?.user?.id || "x");
   function saveQuiz() {
-    try { localStorage.setItem(QKEY(), JSON.stringify({ topic: Q.topic, qs: Q.qs, i: Q.i, ans: Q.ans, from: Q.from || null, t: Date.now() })); } catch (e) {}
+    try { localStorage.setItem(QKEY(), JSON.stringify({ topic: Q.topic, qs: Q.qs, i: Q.i, ans: Q.ans, from: Q.from || null, izoh: Q.izoh || "each", t: Date.now() })); } catch (e) {}
   }
   function clearQuiz() { try { localStorage.removeItem(QKEY()); } catch (e) {} }
   function loadQuiz() {
     try {
       const x = JSON.parse(localStorage.getItem(QKEY()) || "null");
       if (!x || !x.topic || !Array.isArray(x.qs) || !x.qs.length || Date.now() - (x.t || 0) > 24 * 3600 * 1000) { clearQuiz(); return null; }
-      x.i = Math.min(Math.max(0, x.i | 0), x.qs.length - 1); x.ans = x.ans || {};
+      x.i = Math.min(Math.max(0, x.i | 0), x.qs.length - 1); x.ans = x.ans || {}; x.izoh = x.izoh === "end" ? "end" : "each";
       return x;
     } catch (e) { return null; }
   }
@@ -183,7 +204,7 @@
     let d;
     try { d = await api("/api/s/start", { method: "POST", body: JSON.stringify({ topic_id: topicId, size }) }); }
     catch (e) { toast(e.message); if (e.status === 402) subjects(); return; }
-    Object.assign(Q, { topic: d.topic, qs: d.questions, i: 0, ans: {}, busy: false, from: from || null });
+    Object.assign(Q, { topic: d.topic, qs: d.questions, i: 0, ans: {}, busy: false, from: from || null, izoh: d.izoh === "end" ? "end" : "each" });
     saveQuiz();
     closing(true);
     quizView();
@@ -212,7 +233,7 @@
     Q.busy = true; haptic();
     try {
       const r = await api("/api/s/check", { method: "POST", body: JSON.stringify({ qid: q.id, sel: letter }) });
-      Q.ans[q.id] = { sel: letter, ok: r.ok, correct: r.correct, e: r.e };
+      Q.ans[q.id] = { sel: letter, ok: r.ok, correct: r.correct, e: Q.izoh === "end" ? null : r.e };
       saveQuiz();
       notify(r.ok ? "success" : "error");
     } catch (e) { toast(e.message); }
@@ -244,7 +265,8 @@
         el("div", {}, String(r.correct), el("small", {}, "to'g'ri")),
         el("div", {}, String(r.total - r.correct), el("small", {}, "xato yoki javobsiz")),
         el("div", {}, `+${r.score}`, el("small", {}, "ball"))),
-      el("button", { class: "btn gold", onclick: () => attempt(r.attempt_id, goBack) }, "📖 Test tafsilotlari"),
+      Q.izoh === "end" ? el("div", { class: "hint", style: "text-align:center;margin:6px 0" }, "💡 Izoh va manbalar «Test tafsilotlari»da.") : null,
+      el("button", { class: "btn gold", onclick: () => attempt(r.attempt_id, goBack) }, Q.izoh === "end" ? "📖 Test tafsilotlari va izohlar" : "📖 Test tafsilotlari"),
       el("button", { class: "btn alt", onclick: errors }, icon("alert"), "Mening xatolarim"),
       fromAsg ? el("button", { class: "btn alt", onclick: goBack }, "Topshiriqlarim") : null,
       el("button", { class: "btn alt", onclick: testHub }, "Sinov va imtihon"),
