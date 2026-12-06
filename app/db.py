@@ -128,6 +128,36 @@ async def init_db():
                     "review VARCHAR(10) NOT NULL DEFAULT 'ok'"
                 ))
 
+        # question_translations.holat — eskirgan/AI taklif qilgan tarjima o'quvchiga chiqmaydi
+        if database_url.startswith("postgresql+asyncpg://"):
+            await conn.execute(text(
+                "ALTER TABLE question_translations ADD COLUMN IF NOT EXISTS "
+                "holat VARCHAR(10) NOT NULL DEFAULT 'ok'"
+            ))
+        else:
+            _cols = await conn.execute(text("PRAGMA table_info(question_translations)"))
+            _have = {r[1] for r in _cols.fetchall()}
+            if _have and "holat" not in _have:
+                await conn.execute(text(
+                    "ALTER TABLE question_translations ADD COLUMN "
+                    "holat VARCHAR(10) NOT NULL DEFAULT 'ok'"
+                ))
+
+        # open_questions.review — yozma javobli savollar ham saralashdan o'tadi
+        if database_url.startswith("postgresql+asyncpg://"):
+            await conn.execute(text(
+                "ALTER TABLE open_questions ADD COLUMN IF NOT EXISTS "
+                "review VARCHAR(10) NOT NULL DEFAULT 'ok'"
+            ))
+        else:
+            _cols = await conn.execute(text("PRAGMA table_info(open_questions)"))
+            _have = {r[1] for r in _cols.fetchall()}
+            if _have and "review" not in _have:
+                await conn.execute(text(
+                    "ALTER TABLE open_questions ADD COLUMN "
+                    "review VARCHAR(10) NOT NULL DEFAULT 'ok'"
+                ))
+
         # users jadvaliga group_name ustunini qo'shish
         if database_url.startswith("postgresql+asyncpg://"):
             await conn.execute(

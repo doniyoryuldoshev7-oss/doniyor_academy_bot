@@ -1262,20 +1262,27 @@ async def msg_open_paste(m: Message, state: FSMContext):
         )
         return
 
+    from ..services.saralash import hold_all
+
     async with SessionLocal() as session:
-        for q in questions:
-            session.add(
-                OpenQuestion(
-                    topic_id=tid,
-                    stem=q["stem"],
-                    parts=open_parts_json(q),
-                    created_by=uid,
-                )
+        rows = [
+            OpenQuestion(
+                topic_id=tid,
+                stem=q["stem"],
+                parts=open_parts_json(q),
+                created_by=uid,
             )
+            for q in questions
+        ]
+        pending = await hold_all(rows)
+        session.add_all(rows)
         await session.commit()
 
     await state.clear()
     text = f"✅ <b>{len(questions)}</b> ta ochiq savol saqlandi."
+    if pending:
+        text += ("\n🔎 Ular saralashga tushdi: imtihonga siz ✅ bosgandan keyin olinadi "
+                 "(veb-ilova → Admin panel → Saralash).")
     if errors:
         text += "\n\n⚠️ Quyidagilar o'qilmadi (ularni tuzatib qayta yuboring):\n" + "\n".join(
             "• " + esc(e) for e in errors[:10]

@@ -26,7 +26,8 @@ async def load(session, ids, lang):
     if not ids or lang not in LANGS:
         return {}
     rows = (await session.scalars(select(QuestionTranslation).where(
-        QuestionTranslation.question_id.in_(ids), QuestionTranslation.lang == lang))).all()
+        QuestionTranslation.question_id.in_(ids), QuestionTranslation.lang == lang,
+        QuestionTranslation.holat == "ok"))).all()  # eskirgan va AI taklifi o'quvchiga chiqmaydi
     return {r.question_id: r for r in rows}
 
 
@@ -90,7 +91,7 @@ async def localize_exam_items(out_items, items, lang):
 async def get_all(session, qid):
     rows = (await session.scalars(select(QuestionTranslation).where(QuestionTranslation.question_id == qid))).all()
     return {r.lang: {"text": r.text or "", "a": r.option_a or "", "b": r.option_b or "", "c": r.option_c or "",
-                     "d": r.option_d or "", "explanation": r.explanation or ""} for r in rows}
+                     "d": r.option_d or "", "explanation": r.explanation or "", "holat": r.holat or "ok"} for r in rows}
 
 
 async def upsert(session, qid, lang, text, opts, explanation=None):
@@ -103,7 +104,18 @@ async def upsert(session, qid, lang, text, opts, explanation=None):
     row.text = text
     row.option_a, row.option_b, row.option_c, row.option_d = (opts.get(l) for l in LETTERS)
     row.explanation = explanation or None
+    row.holat = "ok"  # admin yozgan / yuklagan tarjima — tasdiqlangan
     return row
+
+
+async def mark_stale(session, qid):
+    """O'zbekcha savol matni yoki variantlari o'zgardi: tarjimalar eskirgan (o'quvchiga chiqmaydi,
+    admin «🔎 Saralash → 🌐 Tarjimalar» da yangilaydi). → nechta tarjima. Sessiyani commit QILMAYDI."""
+    from sqlalchemy import update
+
+    r = await session.execute(update(QuestionTranslation).where(
+        QuestionTranslation.question_id == qid, QuestionTranslation.holat == "ok").values(holat="stale"))
+    return r.rowcount or 0
 
 
 async def remove(session, qid, lang):

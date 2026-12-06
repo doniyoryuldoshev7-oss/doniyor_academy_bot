@@ -1,8 +1,11 @@
-"""Veb-ilova: admin paneli — Saralash (yangi yuklangan savollarni birma-bir ko'rib tasdiqlash).
+"""Veb-ilova: admin paneli — Saralash (yangi yuklangan savollarni birma-bir ko'rib tasdiqlash) va Tarjimalar.
 
-Faqat to'liq adminlar. Savollar `questions.review` bo'yicha (app/services/saralash.py):
-new/later — kutmoqda (o'quvchi ko'rmaydi), ✅ bosilsa ok + is_active, 🗑 bosilsa butunlay o'chiriladi
-(o'quvchilar hali ko'rmagan, javoblar tarixi yo'q).
+Faqat to'liq adminlar. Savollar `review` bo'yicha (app/services/saralash.py):
+new/later — kutmoqda (o'quvchi ko'rmaydi), ✅ bosilsa ok, 🗑 bosilsa butunlay o'chiriladi (o'quvchilar hali
+ko'rmagan, javoblar tarixi yo'q). Ikki tur: «q» — A–D savol (questions), «o» — yozma javobli savol (open_questions).
+
+Tarjimalar (`question_translations.holat`): ok — o'quvchiga ko'rinadi; stale — o'zbekcha matn o'zgargan;
+ai — tekin AI taklifi. stale/ai o'quvchiga chiqmaydi (o'quvchi o'zbekchasini ko'radi), admin ✅ bosguncha.
 """
 from __future__ import annotations
 
@@ -10,8 +13,15 @@ from aiohttp import web
 from sqlalchemy import func, select
 
 from .db import SessionLocal
-from .models import Question, QuestionTranslation, Subject, Topic
+from .models import OpenQuestion, Question, QuestionTranslation, Subject, Topic
 from .tartib import skey, tkey
+
+TR_WAIT = ("stale", "ai")
+
+
+def _visible():
+    """Faol yoki saralashda kutayotgan savol (o'chirilganlarining tarjimasi ko'rsatilmaydi)."""
+    return Question.is_active.is_(True) | Question.review.in_(("new", "later"))
 
 
 def _helpers():
@@ -26,20 +36,38 @@ async def _admin(request):
     await check(request)
 
 
+async def _tr_map(s, qids) -> dict[int, dict]:
+    """{question_id: {lang: {text, a, b, c, d, explanation, holat}}}"""
+    out: dict[int, dict] = {}
+    if not qids:
+        return out
+    for r in (await s.scalars(select(QuestionTranslation).where(QuestionTranslation.question_id.in_(list(qids))))).all():
+        out.setdefault(r.question_id, {})[r.lang] = {
+            "text": r.text or "", "a": r.option_a or "", "b": r.option_b or "", "c": r.option_c or "",
+            "d": r.option_d or "", "explanation": r.explanation or "", "holat": r.holat or "ok"}
+    return out
+
+
 async def api_sr_home(request):
-    from .services import saralash
+    from .services import ai_tarjima, saralash
 
     await _admin(request)
     async with SessionLocal() as s:
-        rows = (await s.execute(
-            select(Question.topic_id, Question.review, func.count(Question.id))
-            .where(Question.review.in_(saralash.PENDING)).group_by(Question.topic_id, Question.review))).all()
         counts: dict[int, dict[str, int]] = {}
-        for tid, rv, n in rows:
-            counts.setdefault(tid, {"new": 0, "later": 0})[rv] = n
+        for model in (Question, OpenQuestion):
+            rows = (await s.execute(
+                select(model.topic_id, model.review, func.count(model.id))
+                .where(model.review.in_(saralash.PENDING)).group_by(model.topic_id, model.review))).all()
+            for tid, rv, n in rows:
+                c = counts.setdefault(tid, {"new": 0, "later": 0})
+                c[rv] += n
         topics = (await s.scalars(select(Topic).where(Topic.id.in_(list(counts) or [0])))).all()
         subj_ids = {t.subject_id for t in topics}
         subjects = (await s.scalars(select(Subject).where(Subject.id.in_(list(subj_ids) or [0])))).all()
+        tr_total = int(await s.scalar(
+            select(func.count(func.distinct(QuestionTranslation.question_id)))
+            .join(Question, Question.id == QuestionTranslation.question_id)
+            .where(QuestionTranslation.holat.in_(TR_WAIT), _visible())) or 0)
     by_s: dict[int, list] = {}
     for t in topics:
         by_s.setdefault(t.subject_id, []).append(t)
@@ -49,7 +77,17 @@ async def api_sr_home(request):
         items = [{"id": t.id, "name": t.name, "new": counts[t.id]["new"], "later": counts[t.id]["later"]} for t in ts]
         out.append({"id": sub.id, "name": sub.name, "topics": items,
                     "pending": sum(x["new"] + x["later"] for x in items)})
-    return web.json_response({"on": await saralash.enabled(), "total": sum(x["pending"] for x in out), "subjects": out})
+    return web.json_response({"on": await saralash.enabled(), "ai": ai_tarjima.enabled(), "tr_total": tr_total,
+                              "total": sum(x["pending"] for x in out), "subjects": out})
+
+
+def _q_view(q, n, flags, trs, split_source, saralash) -> dict:
+    exp, src = split_source(q.explanation)
+    return {"kind": "q", "id": q.id, "n": n, "text": q.text or "", "a": q.option_a or "", "b": q.option_b or "",
+            "c": q.option_c or "", "d": q.option_d or "", "correct": (q.correct_option or "").strip().upper(),
+            "answer": q.correct_answer or "", "explanation": exp or "", "source": src or "",
+            "img": bool(q.image_path), "mode": q.question_mode or "closed", "review": q.review,
+            "tr": trs.get(q.id, {}), "level": saralash.level(flags), "flags": [r for _, r in flags]}
 
 
 async def _topic_state(s, tid: int) -> dict | None:
@@ -64,24 +102,28 @@ async def _topic_state(s, tid: int) -> dict | None:
                                                  (Question.is_active.is_(True)) | Question.review.in_(saralash.PENDING))
                           .order_by(Question.id))).all()
     pending = [q for q in qs if q.review in saralash.PENDING]
-    tr_ids = set()
-    if pending:
-        tr_ids = set((await s.scalars(select(QuestionTranslation.question_id)
-                                      .where(QuestionTranslation.question_id.in_([q.id for q in pending])))).all())
+    trs = await _tr_map(s, [q.id for q in pending])
     # takrorni qidirish: mavzudagi faol savollar + shu ro'yxatda undan oldingi kutayotganlar
     active = [(f"#{q.id}-savol (bazada)", q.text or "", saralash.right_text(q)) for q in qs if q.review == "ok" and q.is_active]
     seen: list[tuple[str, str, str]] = []
     out = []
     for n, q in enumerate(pending, 1):
-        it = saralash.as_item(q)
-        flags = saralash.audit_one(it, active + seen)
+        flags = saralash.audit_one(saralash.as_item(q), active + seen)
         seen.append((f"{n}-savol", q.text or "", saralash.right_text(q)))
-        exp, src = split_source(q.explanation)
-        out.append({"id": q.id, "n": n, "text": q.text or "", "a": q.option_a or "", "b": q.option_b or "",
-                    "c": q.option_c or "", "d": q.option_d or "", "correct": (q.correct_option or "").strip().upper(),
-                    "answer": q.correct_answer or "", "explanation": exp or "", "source": src or "",
-                    "img": bool(q.image_path), "mode": q.question_mode or "closed", "review": q.review,
-                    "tr": q.id in tr_ids, "level": saralash.level(flags), "flags": [r for _, r in flags]})
+        out.append(_q_view(q, n, flags, trs, split_source, saralash))
+
+    oqs = (await s.scalars(select(OpenQuestion).where(OpenQuestion.topic_id == tid).order_by(OpenQuestion.id))).all()
+    o_ok = [(f"#{o.id}-yozma savol (bazada)", o.stem or "") for o in oqs if (o.review or "ok") == "ok"]
+    o_seen: list[tuple[str, str]] = []
+    for o in oqs:
+        if o.review not in saralash.PENDING:
+            continue
+        v = saralash.open_view(o)
+        n = len(out) + 1
+        flags = saralash.audit_open(v, o_ok + o_seen)
+        o_seen.append((f"{n}-savol", o.stem or ""))
+        out.append({"kind": "o", "id": o.id, "n": n, **v, "img": bool(v["img"]), "review": o.review,
+                    "mode": "open", "tr": {}, "level": saralash.level(flags), "flags": [r for _, r in flags]})
     return {"id": t.id, "name": t.name, "subject": sub.name if sub else "", "active": len(active), "questions": out}
 
 
@@ -93,55 +135,87 @@ async def api_sr_topic(request):
     return web.json_response(st) if st else _err("Mavzu topilmadi.", 404)
 
 
-async def api_sr_act(request):
-    """Bitta savol: action = ok | later | delete. ok/later bilan tahrirlangan maydonlar (edit) ham kelishi mumkin."""
+async def _act_closed(s, q, act, ed, _err):
+    """A–D savol. → (xato javobi | None, eslatma)."""
+    from . import qtrans
     from .services import saralash
-    from .webapp_admin import clean_question
+    from .services.savol_import import with_source
+    from .webapp_admin import EXPL_MAX, clean_question
+
+    note = ""
+    if isinstance(ed, dict):
+        image_only = bool(q.image_path) and not (q.text or "").strip()
+        if (q.question_mode or "closed") not in ("closed", "image"):
+            return _err("Bu turdagi savolni bu yerda tahrirlab bo'lmaydi."), ""
+        if image_only:
+            # savol va variantlar rasmda: faqat to'g'ri harf, izoh va manba
+            letter = str(ed.get("correct") or "").strip().upper()
+            if letter not in ("A", "B", "C", "D"):
+                return _err("To'g'ri javob harfini tanlang."), ""
+            exp = with_source(str(ed.get("explanation") or "").strip(), str(ed.get("source") or "").strip()[:500])
+            if exp and len(exp) > EXPL_MAX:
+                return _err("Izoh juda uzun."), ""
+            q.correct_option, q.explanation = letter, exp or None
+        else:
+            f, e = clean_question(ed, require_all=True)
+            if e:
+                return _err(e), ""
+            item = {"text": f["text"], "options": [f[k] for k in "abcd"], "correct": f["correct"],
+                    "explanation": f["explanation"], "img": bool(q.image_path)}
+            red = [r for lv, r in saralash.audit_one(item, []) if lv == "red"]
+            if red:
+                return _err("Saqlanmadi: " + "; ".join(red)), ""
+            changed = (f["text"], f["a"], f["b"], f["c"], f["d"]) != (
+                q.text, q.option_a, q.option_b, q.option_c, q.option_d)
+            q.text, q.option_a, q.option_b, q.option_c, q.option_d = f["text"], f["a"], f["b"], f["c"], f["d"]
+            q.correct_option, q.correct_answer = f["correct"], f[f["correct"].lower()]
+            q.explanation = f["explanation"]
+            if changed and await qtrans.mark_stale(s, q.id):
+                note = "O'zbekcha matn o'zgardi: ru/en tarjimasi eskirgan deb belgilandi va o'quvchiga chiqmaydi. Uni «🌐 Tarjimalar»da yangilang."
+    q.review = act
+    q.is_active = act == "ok"
+    if act == "ok" and (q.question_mode or "closed") == "closed" and q.correct_option:
+        letter = q.correct_option.strip().upper()
+        q.correct_answer = {"A": q.option_a, "B": q.option_b, "C": q.option_c, "D": q.option_d}.get(letter) or q.correct_answer
+    return None, note
+
+
+async def api_sr_act(request):
+    """Bitta savol: kind = q | o; action = ok | later | delete. ok/later bilan tahrirlangan maydonlar (edit) ham kelishi mumkin."""
+    from .services import saralash
 
     _err, _json = _helpers()
     await _admin(request)
     body = await _json(request)
     act = body.get("action")
+    kind = body.get("kind") or "q"
     try:
         qid = int(body.get("id"))
     except (TypeError, ValueError):
         return _err("Savol tanlanmadi.")
+    if act not in ("ok", "later", "delete"):
+        return _err("Noma'lum amal.")
     note = ""
     async with SessionLocal() as s:
-        q = await s.get(Question, qid)
+        q = await s.get(OpenQuestion if kind == "o" else Question, qid)
         if q is None or q.review not in saralash.PENDING:
             return _err("Bu savol allaqachon ko'rilgan yoki topilmadi.", 404)
         tid = q.topic_id
+        ed = body.get("edit")
         if act == "delete":
             await s.delete(q)
-        elif act in ("ok", "later"):
-            ed = body.get("edit")
+        elif kind == "o":
             if isinstance(ed, dict):
-                if (q.question_mode or "closed") != "closed" or (q.image_path and not (q.text or "").strip()):
-                    return _err("Rasmli va ochiq savollarni bu yerda tahrirlab bo'lmaydi.")
-                f, e = clean_question(ed, require_all=True)
+                parts, e = saralash.open_parts(ed, q.parts)
                 if e:
                     return _err(e)
-                item = {"text": f["text"], "options": [f[k] for k in "abcd"], "correct": f["correct"],
-                        "explanation": f["explanation"], "img": bool(q.image_path)}
-                red = [r for lv, r in saralash.audit_one(item, []) if lv == "red"]
-                if red:
-                    return _err("Saqlanmadi: " + "; ".join(red))
-                changed = (f["text"], f["a"], f["b"], f["c"], f["d"], f["correct"]) != (
-                    q.text, q.option_a, q.option_b, q.option_c, q.option_d, (q.correct_option or "").strip().upper())
-                q.text, q.option_a, q.option_b, q.option_c, q.option_d = f["text"], f["a"], f["b"], f["c"], f["d"]
-                q.correct_option, q.correct_answer = f["correct"], f[f["correct"].lower()]
-                q.explanation = f["explanation"]
-                if changed and await s.scalar(select(func.count(QuestionTranslation.id))
-                                              .where(QuestionTranslation.question_id == q.id)):
-                    note = "Savolning ru/en tarjimasi bor — uni ham tekshiring (Fanlar → savol → tarjima)."
+                q.stem = " ".join(str(ed.get("stem") or "").split())
+                q.parts = parts
             q.review = act
-            q.is_active = act == "ok"
-            if act == "ok" and (q.question_mode or "closed") == "closed" and q.correct_option:
-                letter = q.correct_option.strip().upper()
-                q.correct_answer = {"A": q.option_a, "B": q.option_b, "C": q.option_c, "D": q.option_d}.get(letter) or q.correct_answer
         else:
-            return _err("Noma'lum amal.")
+            bad, note = await _act_closed(s, q, act, ed, _err)
+            if bad is not None:
+                return bad
         await s.commit()
         st = await _topic_state(s, tid)
     return web.json_response({**(st or {}), "note": note})
@@ -157,12 +231,16 @@ async def api_sr_green(request):
         st = await _topic_state(s, tid)
         if st is None:
             return _err("Mavzu topilmadi.", 404)
-        ids = [q["id"] for q in st["questions"] if q["level"] == "green" and q["review"] == "new"]
-        for q in (await s.scalars(select(Question).where(Question.id.in_(ids or [0])))).all():
+        green = [q for q in st["questions"] if q["level"] == "green" and q["review"] == "new"]
+        qids = [q["id"] for q in green if q["kind"] == "q"]
+        oids = [q["id"] for q in green if q["kind"] == "o"]
+        for q in (await s.scalars(select(Question).where(Question.id.in_(qids or [0])))).all():
             q.review, q.is_active = "ok", True
+        for o in (await s.scalars(select(OpenQuestion).where(OpenQuestion.id.in_(oids or [0])))).all():
+            o.review = "ok"
         await s.commit()
         st = await _topic_state(s, tid)
-    return web.json_response({**st, "done": len(ids)})
+    return web.json_response({**st, "done": len(green)})
 
 
 async def api_sr_later_ok(request):
@@ -175,11 +253,14 @@ async def api_sr_later_ok(request):
         rows = (await s.scalars(select(Question).where(Question.topic_id == tid, Question.review == "later"))).all()
         for q in rows:
             q.review, q.is_active = "ok", True
+        orows = (await s.scalars(select(OpenQuestion).where(OpenQuestion.topic_id == tid, OpenQuestion.review == "later"))).all()
+        for o in orows:
+            o.review = "ok"
         await s.commit()
         st = await _topic_state(s, tid)
     if st is None:
         return _err("Mavzu topilmadi.", 404)
-    return web.json_response({**st, "done": len(rows)})
+    return web.json_response({**st, "done": len(rows) + len(orows)})
 
 
 async def api_sr_toggle(request):
@@ -192,6 +273,136 @@ async def api_sr_toggle(request):
     return web.json_response({"on": await saralash.enabled()})
 
 
+# ---------------------------------------------------------------
+#  Tarjimalar: eskirgan (stale) va AI taklif qilgan (ai) tarjimalarni ko'rish, tuzatish, tasdiqlash
+# ---------------------------------------------------------------
+async def _tr_item(s, q) -> dict:
+    from .services.savol_import import split_source
+
+    t = await s.get(Topic, q.topic_id)
+    sub = await s.get(Subject, t.subject_id) if t else None
+    exp, src = split_source(q.explanation)
+    return {"id": q.id, "topic": t.name if t else "", "subject": sub.name if sub else "", "text": q.text or "",
+            "a": q.option_a or "", "b": q.option_b or "", "c": q.option_c or "", "d": q.option_d or "",
+            "correct": (q.correct_option or "").strip().upper(), "explanation": exp or "", "source": src or "",
+            "img": bool(q.image_path), "review": q.review, "tr": (await _tr_map(s, [q.id])).get(q.id, {})}
+
+
+async def api_sr_tr_list(request):
+    """Tarjimasi kutayotgan savollar (birinchisi to'liq) va jami soni."""
+    await _admin(request)
+    async with SessionLocal() as s:
+        ids = list((await s.scalars(
+            select(QuestionTranslation.question_id)
+            .join(Question, Question.id == QuestionTranslation.question_id)
+            .where(QuestionTranslation.holat.in_(TR_WAIT), _visible())
+            .group_by(QuestionTranslation.question_id).order_by(QuestionTranslation.question_id))).all())
+        skip = {int(x) for x in (request.query.get("skip") or "").split(",") if x.isdigit()}
+        rest = [i for i in ids if i not in skip] or ids
+        item = None
+        if rest:
+            q = await s.get(Question, rest[0])
+            item = await _tr_item(s, q) if q else None
+    return web.json_response({"total": len(ids), "item": item})
+
+
+async def _tr_one(request):
+    from . import qtrans
+
+    _err, _json = _helpers()
+    await _admin(request)
+    body = await _json(request)
+    lang = str(body.get("lang") or "").lower()
+    try:
+        qid = int(body.get("id"))
+    except (TypeError, ValueError):
+        return None, None, _err("Savol tanlanmadi."), body
+    if lang not in qtrans.LANGS:
+        return None, None, _err("Til noto'g'ri."), body
+    return qid, lang, None, body
+
+
+async def api_sr_tr_ai(request):
+    """Tekin Gemini bilan tarjima taklifi (holat = ai, admin ✅ bosguncha yashirin)."""
+    from . import qtrans
+    from .services import ai_tarjima
+    from .services.savol_import import split_source
+
+    _err, _ = _helpers()
+    qid, lang, bad, _b = await _tr_one(request)
+    if bad is not None:
+        return bad
+    async with SessionLocal() as s:
+        q = await s.get(Question, qid)
+        if q is None or not (q.text or "").strip():
+            return _err("Bu savolni (rasmli) AI tarjima qila olmaydi.")
+        exp, _src = split_source(q.explanation)
+        src = {"text": q.text, "a": q.option_a or "", "b": q.option_b or "", "c": q.option_c or "",
+               "d": q.option_d or "", "explanation": exp or ""}
+    try:
+        tr = await ai_tarjima.translate(lang, src)
+    except ai_tarjima.TarjimaError as exc:
+        return _err(str(exc))
+    async with SessionLocal() as s:
+        row = await qtrans.upsert(s, qid, lang, tr["text"], {L: tr[L.lower()] for L in "ABCD"}, tr["explanation"])
+        row.holat = "ai"
+        await s.commit()
+        q = await s.get(Question, qid)
+        return web.json_response({"item": await _tr_item(s, q)})
+
+
+async def api_sr_tr_save(request):
+    """Admin tarjimani o'zi yozdi / tuzatdi: holat = ok (o'quvchiga chiqadi)."""
+    from . import qtrans
+
+    _err, _ = _helpers()
+    qid, lang, bad, body = await _tr_one(request)
+    if bad is not None:
+        return bad
+    text = " ".join(str(body.get("text") or "").split())
+    opts = {L: " ".join(str(body.get(L.lower()) or "").split()) for L in "ABCD"}
+    if not text or not all(opts.values()):
+        return _err("Savol va 4 ta variantning tarjimasini to'liq yozing.")
+    async with SessionLocal() as s:
+        q = await s.get(Question, qid)
+        if q is None:
+            return _err("Savol topilmadi.", 404)
+        await qtrans.upsert(s, qid, lang, text, opts, " ".join(str(body.get("explanation") or "").split()))
+        await s.commit()
+        return web.json_response({"item": await _tr_item(s, q)})
+
+
+async def api_sr_tr_ok(request):
+    """Tarjimani o'zgartirmasdan tasdiqlash (eskirgan bo'lsa ham to'g'ri deb topildi yoki AI taklifi to'g'ri)."""
+    _err, _ = _helpers()
+    qid, lang, bad, _b = await _tr_one(request)
+    if bad is not None:
+        return bad
+    async with SessionLocal() as s:
+        row = await s.scalar(select(QuestionTranslation).where(
+            QuestionTranslation.question_id == qid, QuestionTranslation.lang == lang))
+        if row is None:
+            return _err("Tarjima topilmadi.", 404)
+        row.holat = "ok"
+        await s.commit()
+        q = await s.get(Question, qid)
+        return web.json_response({"item": await _tr_item(s, q)})
+
+
+async def api_sr_tr_del(request):
+    from . import qtrans
+
+    _err, _ = _helpers()
+    qid, lang, bad, _b = await _tr_one(request)
+    if bad is not None:
+        return bad
+    async with SessionLocal() as s:
+        await qtrans.remove(s, qid, lang)
+        await s.commit()
+        q = await s.get(Question, qid)
+        return web.json_response({"item": await _tr_item(s, q) if q else None})
+
+
 def setup(app: web.Application) -> None:
     r = app.router
     r.add_get("/api/sr/home", api_sr_home)
@@ -200,3 +411,8 @@ def setup(app: web.Application) -> None:
     r.add_post("/api/sr/green", api_sr_green)
     r.add_post("/api/sr/later_ok", api_sr_later_ok)
     r.add_post("/api/sr/toggle", api_sr_toggle)
+    r.add_get("/api/sr/tr", api_sr_tr_list)
+    r.add_post("/api/sr/tr_ai", api_sr_tr_ai)
+    r.add_post("/api/sr/tr_save", api_sr_tr_save)
+    r.add_post("/api/sr/tr_ok", api_sr_tr_ok)
+    r.add_post("/api/sr/tr_del", api_sr_tr_del)
