@@ -39,11 +39,7 @@
       .sd-pass .adash { margin-top:8px; font-size:13px; color:#ffd8a8; }
       .sd-cert { font-size:15px; line-height:1.45; }
       .sd-cert div { margin:4px 0; }
-      .sd-search { margin:8px 0; }
-      .sd-map { margin-top:10px; border-radius:12px; overflow:hidden; border:1px solid var(--line); background:#0b2238; aspect-ratio:16/10; }
-      .sd-map svg { display:block; width:100%; height:100%; }
-      .sd-map-note { color:var(--h); font-size:11px; margin-top:4px; }
-      .sd-ex { display:inline-block; margin-left:4px; font-size:11px; font-weight:800; color:#9fd3ff; white-space:nowrap; }`;
+      .sd-search { margin:8px 0; }`;
     document.head.append(st);
   })();
 
@@ -73,57 +69,6 @@
   const WHO = { shaxs: "shaxs", davlat: "davlat" };
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   const pg = (b) => (b ? `${b}-bet` : "");
-
-  /* ---------- davlat xaritasi (app/assets/shaxs/_xarita.json; chegaralar taxminiy) ---------- */
-  let MAP = null, MAPP = null;
-  function loadMap() {
-    if (MAP) return Promise.resolve(MAP);
-    if (!MAPP) {
-      const v = IDX && IDX.xver ? `?v=${IDX.xver}` : "";
-      MAPP = api("/api/sd/xarita" + v).then((m) => {
-        MAP = m;
-        // umumiy fon (quruqlik, ko'llar, daryolar) bir marta — har kartada <use> bilan
-        const NS = "http://www.w3.org/2000/svg";
-        const defs = document.createElementNS(NS, "svg");
-        defs.setAttribute("style", "position:absolute;width:0;height:0;overflow:hidden");
-        defs.setAttribute("aria-hidden", "true");
-        const g = document.createElementNS(NS, "g"); g.id = "sd-base";
-        const mk = (d, a) => { const e = document.createElementNS(NS, "path"); e.setAttribute("d", d); for (const k in a) e.setAttribute(k, a[k]); g.append(e); };
-        mk(m.land, { fill: "#2a3d52", stroke: "#4a6178", "stroke-width": ".35" });
-        if (m.water) mk(m.water, { fill: "#0b2238" });
-        if (m.rivers) mk(m.rivers, { fill: "none", stroke: "#3f86c4", "stroke-width": ".5", "stroke-linejoin": "round" });
-        const d2 = document.createElementNS(NS, "defs"); d2.append(g); defs.append(d2);
-        document.body.append(defs);
-        return m;
-      }).catch(() => { MAPP = null; return null; });
-    }
-    return MAPP;
-  }
-  function mapBox(c) {
-    const box = el("div", {});
-    loadMap().then((m) => {
-      const it = m && m.items && m.items[c.nom];
-      if (!it) return;
-      const NS = "http://www.w3.org/2000/svg";
-      const svg = document.createElementNS(NS, "svg");
-      svg.setAttribute("viewBox", it.vb.join(" "));
-      svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
-      const u = document.createElementNS(NS, "use"); u.setAttribute("href", "#sd-base"); svg.append(u);
-      const w = it.vb[2];
-      const p = document.createElementNS(NS, "path");
-      p.setAttribute("d", it.d); p.setAttribute("fill", "#f5c04e55"); p.setAttribute("stroke", "#f5c04e");
-      p.setAttribute("stroke-width", String(w / 260)); p.setAttribute("stroke-linejoin", "round"); svg.append(p);
-      const t = document.createElementNS(NS, "text");
-      t.setAttribute("x", it.lx); t.setAttribute("y", it.ly); t.setAttribute("text-anchor", "middle");
-      t.setAttribute("font-size", String(w / 22)); t.setAttribute("font-weight", "800"); t.setAttribute("fill", "#fff");
-      t.setAttribute("stroke", "#0b2238"); t.setAttribute("stroke-width", String(w / 160)); t.setAttribute("paint-order", "stroke");
-      t.textContent = c.nom.replace(/\s*\(.*\)\s*$/, "");
-      svg.append(t);
-      const frame = el("div", { class: "sd-map" }); frame.append(svg);
-      box.replaceChildren(frame, el("div", { class: "sd-map-note" }, "🗺 " + (m.note || "Chegaralar taxminiy.")));
-    });
-    return box;
-  }
 
   /* ---------- bosh ekran ---------- */
   async function hub(tur) {
@@ -197,9 +142,8 @@
       el("div", { class: "meta" }, [c.davr, c.toifa, c._kitob ? `${c._kitob}${c.mavzu ? ", " + c.mavzu + "-mavzu" : ""}` : null].filter(Boolean).join(" · ")),
       c.boshqa && c.boshqa.length ? el("div", { class: "hint" }, "Boshqa nomlari: " + c.boshqa.join(", ")) : null,
       el("ol", {}, c.belgi.map((b, i) => el("li", { style: opts.upto !== undefined && i < opts.upto ? "color:var(--gold2)" : "" },
-        b.t + " ", el("small", {}, `(${pg(b.b)})`), b.s ? el("span", { class: "sd-ex" }, "📝 imtihonda kelgan") : null))),
-      c.adash && c.adash.length ? el("div", { class: "adash" }, "⚠️ Adashtirmang: " + c.adash.join(", ")) : null,
-      c.tur === "davlat" ? mapBox(c) : null);
+        b.t + " ", el("small", {}, `(${pg(b.b)})`)))),
+      c.adash && c.adash.length ? el("div", { class: "adash" }, "⚠️ Adashtirmang: " + c.adash.join(", ")) : null);
   }
 
   async function learn(code, name) {
@@ -261,8 +205,7 @@
     for (let k = 0; k < upto; k++) {
       const b = c.belgi[k];
       nodes.push(el("div", { class: "sd-clue" + (!answer && k === G.shown - 1 && k > 0 ? " new" : "") },
-        el("em", {}, String(k + 1)), el("div", { class: "grow" }, b.t, answer ? el("small", {}, pg(b.b)) : null,
-          b.s ? el("span", { class: "sd-ex", style: "margin-left:0;display:block;margin-top:3px" }, "📝 imtihonda kelgan") : null)));
+        el("em", {}, String(k + 1)), el("div", { class: "grow" }, b.t, answer ? el("small", {}, pg(b.b)) : null)));
     }
     if (!answer && G.shown < n) {
       nodes.push(el("button", { class: "sd-more", onclick: () => { G.shown++; haptic("light"); renderClue(); } },

@@ -41,8 +41,6 @@ def books() -> dict[str, dict]:
     if not DIR.is_dir():
         return out
     for f in sorted(DIR.glob("*.json")):
-        if f.name.startswith("_"):
-            continue
         try:
             raw = f.read_bytes()
             d = json.loads(raw)
@@ -56,16 +54,6 @@ def books() -> dict[str, dict]:
         except Exception:
             log.exception("shaxs o'yini: %s fayli o'qilmadi", f.name)
     return out
-
-
-@lru_cache(maxsize=None)
-def xarita() -> tuple[bytes, str]:
-    """Davlat kartalari xaritasi (tools/shaxs_xarita.py yasaydi): (fayl, xesh)."""
-    f = DIR / "_xarita.json"
-    if not f.is_file():
-        return b"", ""
-    raw = f.read_bytes()
-    return raw, hashlib.md5(raw).hexdigest()[:10]
 
 
 def _set_ids(key: str) -> frozenset | None:
@@ -89,7 +77,7 @@ async def api_sd_index(request):
         )).all()
         weak = {k: v for k, v in (await _weak_list(s, uid)).items() if k.startswith("sd:")}
     lst = sorted((x["meta"] for x in b.values()), key=lambda m: (m["tartib"], m["kitob"]))
-    return web.json_response({"books": lst, "ver": {k: x["ver"] for k, x in b.items()}, "xver": xarita()[1],
+    return web.json_response({"books": lst, "ver": {k: x["ver"] for k, x in b.items()},
                               "best": {k: int(p) for k, p in rows}, "weak": weak})
 
 
@@ -101,16 +89,6 @@ async def api_sd_book(request):
     fresh = request.query.get("v") == b["ver"]
     resp = web.Response(body=b["raw"], content_type="application/json",
                         headers={"Cache-Control": "private, max-age=2592000" if fresh else "no-cache"})
-    resp.enable_compression()
-    return resp
-
-
-async def api_sd_xarita(request):
-    raw, ver = xarita()
-    if not raw:
-        return _err("Xarita yo'q.", 404)
-    resp = web.Response(body=raw, content_type="application/json",
-                        headers={"Cache-Control": "private, max-age=2592000" if request.query.get("v") == ver else "no-cache"})
     resp.enable_compression()
     return resp
 
@@ -157,5 +135,4 @@ def setup(app: web.Application) -> None:
     r = app.router
     r.add_get("/api/sd/index", api_sd_index)
     r.add_get("/api/sd/book/{code:[A-Za-z0-9_]+}", api_sd_book)
-    r.add_get("/api/sd/xarita", api_sd_xarita)
     r.add_post("/api/sd/finish", api_sd_finish)
