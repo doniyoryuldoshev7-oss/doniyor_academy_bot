@@ -92,7 +92,6 @@
         mk(m.land, { fill: "#2a3d52", stroke: "#4a6178", "stroke-width": ".35" });
         if (m.water) mk(m.water, { fill: "#0b2238" });
         if (m.rivers) mk(m.rivers, { fill: "none", stroke: "#3f86c4", "stroke-width": ".5", "stroke-linejoin": "round" });
-        if (m.uz) mk(m.uz, { fill: "none", stroke: "#cfe3ff", "stroke-width": ".5", "stroke-dasharray": "2 1.5", opacity: ".6" });
         const d2 = document.createElementNS(NS, "defs"); d2.append(g); defs.append(d2);
         document.body.append(defs);
         return m;
@@ -121,7 +120,7 @@
       t.textContent = c.nom.replace(/\s*\(.*\)\s*$/, "");
       svg.append(t);
       const frame = el("div", { class: "sd-map" }); frame.append(svg);
-      box.replaceChildren(frame, el("div", { class: "sd-map-note" }, "🗺 " + (m.note || "Chegaralar taxminiy.") + " Punktir — hozirgi O'zbekiston chegarasi."));
+      box.replaceChildren(frame, el("div", { class: "sd-map-note" }, "🗺 " + (m.note || "Chegaralar taxminiy.")));
     });
     return box;
   }
