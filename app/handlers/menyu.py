@@ -110,3 +110,41 @@ def back_kb(key: str) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="⬅️ Orqaga", callback_data=target)],
         [InlineKeyboardButton(text="\U0001F3E0 Bosh menyu", callback_data="home")],
     ])
+
+
+@router.callback_query(F.data == "sd:menu")
+async def shaxs_davlat_menu(c: CallbackQuery, state: FSMContext):
+    """«🕵️ Shaxs/Davlat o'yini»: «👤 Shaxs» yoki «🏛 Davlat» — o'yin veb-ilovada ochiladi (app/webui/shaxs.js)."""
+    from aiogram.types import WebAppInfo
+
+    from ..web_crop import public_base_url
+
+    await clear_keep(state)
+    web = ""
+    try:
+        web = public_base_url()
+    except Exception:
+        pass
+    text = ("\U0001F575️ <b>Shaxs/Davlat o'yini</b>\n\n"
+            "Milliy sertifikatdagidek: ta'rif va belgilar bo'yicha tarixiy shaxsni yoki davlatni toping.\n"
+            "Avval eng qiyin belgi chiqadi — qancha kam belgida topsangiz, shuncha ko'p ball.\n\n"
+            "Nimani topamiz?")
+    rows = []
+    if web:
+        rows.append([InlineKeyboardButton(text="\U0001F464 Shaxs", web_app=WebAppInfo(url=web + "/app?go=shaxs&t=shaxs")),
+                     InlineKeyboardButton(text="\U0001F3DB Davlat", web_app=WebAppInfo(url=web + "/app?go=shaxs&t=davlat"))])
+    else:
+        text += "\n\n⚠️ Veb-ilova hozircha ochilmadi. Birozdan keyin qayta urinib ko'ring."
+    rows.append([InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="home")])
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
+    msg = c.message
+    try:
+        if getattr(msg, "photo", None):
+            await msg.delete()
+            await msg.answer(text, reply_markup=kb)
+        else:
+            await msg.edit_text(text, reply_markup=kb)
+    except Exception as exc:
+        if "message is not modified" not in str(exc):
+            await msg.answer(text, reply_markup=kb)
+    await c.answer()

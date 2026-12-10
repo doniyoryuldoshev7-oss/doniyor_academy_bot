@@ -44,6 +44,7 @@ def main_menu(is_admin=False, is_teacher=False):
     ]
     if _web:
         rows.append([InlineKeyboardButton(text="\U0001F5FA Xarita o'yini", web_app=WebAppInfo(url=_web + "/app?go=xarita"))])
+        rows.append([InlineKeyboardButton(text="\U0001F575\uFE0F Shaxs/Davlat o'yini", callback_data="sd:menu")])
     rows.append([InlineKeyboardButton(text="\U0001F310 Til / Язык / Language", callback_data="lang:menu")])
     if is_teacher:
         rows.append([InlineKeyboardButton(text="\U0001F9D1\u200D\U0001F3EB Ustoz paneli", callback_data="ust:home")])
