@@ -39,7 +39,8 @@
       .sd-pass .adash { margin-top:8px; font-size:13px; color:#ffd8a8; }
       .sd-cert { font-size:15px; line-height:1.45; }
       .sd-cert div { margin:4px 0; }
-      .sd-search { margin:8px 0; }`;
+      .sd-search { margin:8px 0; }
+      .sd-ex { display:inline-block; margin-left:4px; font-size:11px; font-weight:800; color:#9fd3ff; white-space:nowrap; }`;
     document.head.append(st);
   })();
 
@@ -69,6 +70,7 @@
   const WHO = { shaxs: "shaxs", davlat: "davlat" };
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   const pg = (b) => (b ? `${b}-bet` : "");
+  const pgb = (x) => pg(x.b) + (x.n ? `, ${x.k ? x.k + " darsligi, " : ""}${x.n}-yil nashri` : "");
 
   /* ---------- bosh ekran ---------- */
   async function hub(tur) {
@@ -142,7 +144,7 @@
       el("div", { class: "meta" }, [c.davr, c.toifa, c._kitob ? `${c._kitob}${c.mavzu ? ", " + c.mavzu + "-mavzu" : ""}` : null].filter(Boolean).join(" · ")),
       c.boshqa && c.boshqa.length ? el("div", { class: "hint" }, "Boshqa nomlari: " + c.boshqa.join(", ")) : null,
       el("ol", {}, c.belgi.map((b, i) => el("li", { style: opts.upto !== undefined && i < opts.upto ? "color:var(--gold2)" : "" },
-        b.t + " ", el("small", {}, `(${pg(b.b)})`)))),
+        b.t + " ", el("small", {}, `(${pgb(b)})`), b.s ? el("span", { class: "sd-ex" }, "📝 imtihonda kelgan") : null))),
       c.adash && c.adash.length ? el("div", { class: "adash" }, "⚠️ Adashtirmang: " + c.adash.join(", ")) : null);
   }
 
@@ -205,7 +207,8 @@
     for (let k = 0; k < upto; k++) {
       const b = c.belgi[k];
       nodes.push(el("div", { class: "sd-clue" + (!answer && k === G.shown - 1 && k > 0 ? " new" : "") },
-        el("em", {}, String(k + 1)), el("div", { class: "grow" }, b.t, answer ? el("small", {}, pg(b.b)) : null)));
+        el("em", {}, String(k + 1)), el("div", { class: "grow" }, b.t, answer ? el("small", {}, pgb(b)) : null,
+          b.s ? el("span", { class: "sd-ex", style: "margin-left:0;display:block;margin-top:3px" }, "📝 imtihonda kelgan") : null)));
     }
     if (!answer && G.shown < n) {
       nodes.push(el("button", { class: "sd-more", onclick: () => { G.shown++; haptic("light"); renderClue(); } },
