@@ -341,6 +341,10 @@ function home() {
     el("div", { style: "font-size:30px;flex:none" }, "🗺"),
     el("div", { class: "grow" }, el("b", { style: "color:var(--gold2)" }, "Xarita o'yini"), el("div", { class: "hint" }, "Xaritada joyni toping: hududlar, shaharlar, davlatlar")),
     icon("chev")));
+  nodes.push(el("div", { class: "glass row", style: "cursor:pointer;border-color:#3b8cff55", onclick: () => (window.OQ && window.OQ.shaxs ? window.OQ.shaxs() : soon("Shaxs/Davlat o'yini")) },
+    el("div", { style: "font-size:30px;flex:none" }, "🕵️"),
+    el("div", { class: "grow" }, el("b", { style: "color:var(--b2)" }, "Shaxs/Davlat o'yini"), el("div", { class: "hint" }, "Belgilar bo'yicha tarixiy shaxs va davlatni toping")),
+    icon("chev")));
   nodes.push(el("div", { class: "mt" },
     menuTile("user", "g", "Profil", "Ma'lumotlar va natijalar", () => (window.OQ ? window.OQ.profileHub() : openTab("more"))),
     menuTile("clip", "b", "Sinov va imtihon", "O'zingizni sinab ko'ring", () => (window.OQ ? window.OQ.testHub() : openTab("exams")), { badge: open }),
@@ -840,6 +844,12 @@ else {
   /* botdagi «🗺 Xarita o'yini» tugmasi: /app?go=xarita */
   const _go = new URLSearchParams(location.search).get("go");
   openTab("home").then(() => {
+    if (_go === "shaxs") {
+      /* botdagi «🕵️ Shaxs/Davlat o'yini» → «👤 Shaxs» / «🏛 Davlat»: /app?go=shaxs&t=shaxs|davlat */
+      const _t = new URLSearchParams(location.search).get("t") === "davlat" ? "davlat" : "shaxs";
+      if (window.OQ && window.OQ.shaxs) window.OQ.shaxs(_t); else window.SD_GO = _t;
+      return;
+    }
     if (_go !== "xarita") return;
     if (window.OQ && window.OQ.xarita) window.OQ.xarita(); else window.XR_GO = true;
   });
