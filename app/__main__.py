@@ -79,7 +79,21 @@ class BlockedUserMiddleware(BaseMiddleware):
 
 
 async def main():
-    logging.basicConfig(level=logging.INFO)
+    # Oddiy yozuvlar stdout'ga, ogohlantirish va xatolar stderr'ga: Railway
+    # loglarida haqiqiy xatolar qizil, qolganlari oddiy bo'lib ko'rinadi.
+    import sys
+
+    _fmt = logging.Formatter("%(levelname)s:%(name)s:%(message)s")
+    _out = logging.StreamHandler(sys.stdout)
+    _out.setLevel(logging.INFO)
+    _out.addFilter(lambda r: r.levelno < logging.WARNING)
+    _out.setFormatter(_fmt)
+    _err = logging.StreamHandler(sys.stderr)
+    _err.setLevel(logging.WARNING)
+    _err.setFormatter(_fmt)
+    logging.basicConfig(level=logging.INFO, handlers=[_out, _err])
+    # har bir JS fayl va API so'rovini yozish shart emas (faqat xatolar)
+    logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
 
     await init_db()
 

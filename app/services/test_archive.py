@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import html
 import logging
-from datetime import datetime
 
 from ..textfix import now_uz
 from pathlib import Path

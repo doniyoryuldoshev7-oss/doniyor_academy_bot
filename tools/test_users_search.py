@@ -1,6 +1,5 @@
 """Isolated regression tests for admin users search; no production DB access."""
 
-import asyncio
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace

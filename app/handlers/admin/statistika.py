@@ -2,14 +2,9 @@
 
 from ...tg_retry import retry as _tg_retry
 from ...numfmt import pct_1
-import sys
 import asyncio
 import logging
-import json
-import re
 import html
-from pathlib import Path
-from uuid import uuid4
 from ...models import Subject, Topic, Question, User, TestAttempt, AnswerLog
 from ...keyboards import main_menu
 from aiogram import Router, F
@@ -22,7 +17,6 @@ from ...config import settings
 from ...db import SessionLocal
 from ...models import Subject, Topic, Question, User
 from ...states import AdminState
-from ...image_cropper import crop_questions
 from ...web_crop import create_session, web_app_url, finish_session, get_session
 from ...admin_roles import can_add_questions, is_superadmin
 from datetime import datetime, timedelta
