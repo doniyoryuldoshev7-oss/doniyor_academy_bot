@@ -188,13 +188,13 @@
   /* Tugallanmagan testni shu qurilmada saqlash (botdagi «Davom ettirish» kabi): ilova yopilsa ham yo'qolmaydi */
   const QKEY = () => "quiz_resume_v1_" + (((window.Telegram || {}).WebApp || {}).initDataUnsafe?.user?.id || "x");
   function saveQuiz() {
-    try { localStorage.setItem(QKEY(), JSON.stringify({ topic: Q.topic, qs: Q.qs, i: Q.i, ans: Q.ans, from: Q.from || null, izoh: Q.izoh || "each", t: Date.now() })); } catch (e) {}
+    try { localStorage.setItem(QKEY(), JSON.stringify({ topic: Q.topic, qs: Q.qs, sid: Q.sid || null, i: Q.i, ans: Q.ans, from: Q.from || null, izoh: Q.izoh || "each", t: Date.now() })); } catch (e) {}
   }
   function clearQuiz() { try { localStorage.removeItem(QKEY()); } catch (e) {} }
   function loadQuiz() {
     try {
       const x = JSON.parse(localStorage.getItem(QKEY()) || "null");
-      if (!x || !x.topic || !Array.isArray(x.qs) || !x.qs.length || Date.now() - (x.t || 0) > 24 * 3600 * 1000) { clearQuiz(); return null; }
+      if (!x || !x.sid || !x.topic || !Array.isArray(x.qs) || !x.qs.length || Date.now() - (x.t || 0) > 24 * 3600 * 1000) { clearQuiz(); return null; }
       x.i = Math.min(Math.max(0, x.i | 0), x.qs.length - 1); x.ans = x.ans || {}; x.izoh = x.izoh === "end" ? "end" : "each";
       return x;
     } catch (e) { return null; }
@@ -204,7 +204,7 @@
     let d;
     try { d = await api("/api/s/start", { method: "POST", body: JSON.stringify({ topic_id: topicId, size }) }); }
     catch (e) { toast(e.message); if (e.status === 402) subjects(); return; }
-    Object.assign(Q, { topic: d.topic, qs: d.questions, i: 0, ans: {}, busy: false, from: from || null, izoh: d.izoh === "end" ? "end" : "each" });
+    Object.assign(Q, { topic: d.topic, qs: d.questions, sid: d.sid, i: 0, ans: {}, busy: false, from: from || null, izoh: d.izoh === "end" ? "end" : "each" });
     saveQuiz();
     closing(true);
     quizView();
@@ -232,11 +232,11 @@
     if (Q.busy || Q.ans[q.id]) return;
     Q.busy = true; haptic();
     try {
-      const r = await api("/api/s/check", { method: "POST", body: JSON.stringify({ qid: q.id, sel: letter }) });
-      Q.ans[q.id] = { sel: letter, ok: r.ok, correct: r.correct, e: Q.izoh === "end" ? null : r.e };
+      const r = await api("/api/s/check", { method: "POST", body: JSON.stringify({ sid: Q.sid, qid: q.id, sel: letter }) });
+      Q.ans[q.id] = { sel: r.sel || letter, ok: r.ok, correct: r.correct, e: Q.izoh === "end" ? null : r.e };
       saveQuiz();
       notify(r.ok ? "success" : "error");
-    } catch (e) { toast(e.message); }
+    } catch (e) { toast(e.message); if (e.status === 410) { Q.busy = false; clearQuiz(); closing(false); return testHub(); } }
     Q.busy = false;
     quizView();
   }
@@ -247,9 +247,9 @@
     let r;
     try {
       r = await api("/api/s/finish", { method: "POST", body: JSON.stringify({
-        topic_id: Q.topic.id, qids: Q.qs.map((x) => x.id),
+        sid: Q.sid, topic_id: Q.topic.id, qids: Q.qs.map((x) => x.id),
         answers: Object.entries(Q.ans).map(([qid, v]) => ({ qid: Number(qid), sel: v.sel })) }) });
-    } catch (e) { toast(e.message); return quizView(); }
+    } catch (e) { toast(e.message); if (e.status === 410) { clearQuiz(); closing(false); return testHub(); } return quizView(); }
     clearQuiz();
     closing(false);
     const fromAsg = Q.from === "asg" && window.OQ.assignments;

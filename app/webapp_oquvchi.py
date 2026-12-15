@@ -223,10 +223,14 @@ async def api_s_start(request):
     size = max(1, min(size, len(qs), MAX_TEST))
     picked = random.sample(list(qs), size)
     views = await _qt.localize([_qview(q) for q in picked], _qt.lang_of(request))
-    from .services import izoh_rejim
+    from .services import izoh_rejim, web_test
 
-    return web.json_response({"topic": {"id": topic.id, "name": topic.name}, "questions": views,
+    sid = await web_test.create(request["user_id"], topic.id, [q.id for q in picked])
+    return web.json_response({"topic": {"id": topic.id, "name": topic.name}, "questions": views, "sid": sid,
                               "izoh": await izoh_rejim.get(request["tg_id"])})
+
+
+OLD_TEST = "Bu test eskirgan (ilova yangilangan). Iltimos, testni qaytadan boshlang."
 
 
 async def api_s_check(request):
@@ -237,14 +241,23 @@ async def api_s_check(request):
         qid = int(body.get("qid"))
     except (TypeError, ValueError):
         return _err("Savol topilmadi.")
+    if not sel:
+        return _err("Variant noto'g'ri.")
+    from .services import web_test
+
+    # Javob faqat shu o'quvchi boshlagan testdagi savol uchun beriladi; birinchi tanlov o'zgarmaydi
+    alive, sel = await web_test.pick(body.get("sid"), request["user_id"], qid, sel)
+    if not alive:
+        return _err(OLD_TEST, 410)
+    if sel is None:
+        return _err("Savol topilmadi.", 404)
     async with SessionLocal() as s:
         q = await s.get(Question, qid)
     if q is None or not q.is_active or not clean_letter(q.correct_option):
         return _err("Savol topilmadi.", 404)
-    if not sel:
-        return _err("Variant noto'g'ri.")
     right = clean_letter(q.correct_option)
-    return web.json_response({"ok": sel == right, "correct": right, "e": await _qt.explanation(q.id, _qt.lang_of(request), q.explanation)})
+    return web.json_response({"ok": sel == right, "sel": sel, "correct": right,
+                              "e": await _qt.explanation(q.id, _qt.lang_of(request), q.explanation)})
 
 
 async def api_s_finish(request):
@@ -254,17 +267,20 @@ async def api_s_finish(request):
         tid = int(body.get("topic_id"))
     except (TypeError, ValueError):
         return _err("Mavzu topilmadi.")
-    qids = body.get("qids")
-    if not isinstance(qids, list) or not qids or len(qids) > MAX_TEST:
-        return _err("Test ma'lumoti noto'g'ri.")
+    from .services import web_test
+
+    # Natija serverdagi seans bo'yicha: berilgan savollar va birinchi tanlangan javoblar.
+    # Seans yopiladi, shuning uchun bitta test ikki marta hisoblanmaydi.
+    sess = await web_test.close(body.get("sid"), request["user_id"])
+    if sess is None or sess["topic_id"] != tid:
+        return _err(OLD_TEST, 410)
+    ids = sess["qids"]
+    if not ids or not sess["picks"]:
+        return _err("Hali birorta savolga javob berilmadi.")
     async with SessionLocal() as s:
-        try:
-            ids = [int(x) for x in qids]
-        except (TypeError, ValueError):
-            return _err("Test ma'lumoti noto'g'ri.")
         qs = (await s.scalars(select(Question).where(Question.id.in_(ids), Question.topic_id == tid, *_closed()))).all()
         cmap = {q.id: clean_letter(q.correct_option) for q in qs}
-        total, correct, logs = score_answers(ids, body.get("answers"), cmap)
+        total, correct, logs = score_answers(ids, [{"qid": k, "sel": v} for k, v in sess["picks"].items()], cmap)
         if not total:
             return _err("Test ma'lumoti noto'g'ri.")
         user = await s.get(User, request["user_id"])
@@ -411,15 +427,18 @@ async def api_s_error_solve(request):
         q = await s.get(Question, qid)
         if q is None or not clean_letter(q.correct_option):
             return _err("Savol topilmadi.", 404)
-        right = clean_letter(q.correct_option)
-        if not sel or sel != right:
-            return web.json_response({"ok": False})
+        # Faqat o'quvchining o'z xatolari tekshiriladi (boshqa savollarning javobini bilib bo'lmaydi)
         logs = (
             await s.scalars(
                 select(AnswerLog).join(TestAttempt, AnswerLog.attempt_id == TestAttempt.id)
                 .where(TestAttempt.user_id == request["user_id"], AnswerLog.question_id == qid, AnswerLog.is_correct.is_(False))
             )
         ).all()
+        if not logs:
+            return _err("Savol topilmadi.", 404)
+        right = clean_letter(q.correct_option)
+        if not sel or sel != right:
+            return web.json_response({"ok": False})
         for x in logs:
             x.resolved = True
         await s.commit()

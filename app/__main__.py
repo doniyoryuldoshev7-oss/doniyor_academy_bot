@@ -271,7 +271,7 @@ async def main():
     async def _set_wh():
         await bot.set_webhook(
             webhook_url,
-            drop_pending_updates=True,
+            drop_pending_updates=False,  # deploy paytida yozilgan xabarlar yo'qolmasin
             secret_token=wh_secret,
             allowed_updates=dp.resolve_used_update_types(),
         )
