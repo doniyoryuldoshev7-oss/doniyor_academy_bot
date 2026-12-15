@@ -205,11 +205,21 @@ async def send_backup(bot, targets=None) -> dict:
                 if len(parts) > 1:
                     caption += f"\n🧩 Qism {number}/{len(parts)}"
 
-                await bot.send_document(
-                    target,
-                    BufferedInputFile(part, filename=name),
-                    caption=caption,
-                )
+                # Telegram vaqtincha javob bermasa, 3 martagacha qayta uriniladi
+                for attempt in range(1, 4):
+                    try:
+                        await bot.send_document(
+                            target,
+                            BufferedInputFile(part, filename=name),
+                            caption=caption,
+                            request_timeout=300,
+                        )
+                        break
+                    except Exception as exc:
+                        if attempt == 3:
+                            raise
+                        log.warning("Zaxira yuborishda xato (%s, %s-urinish): %s", target, attempt, exc)
+                        await asyncio.sleep(60 * attempt)
 
             sent_to.append(target)
 
@@ -219,6 +229,17 @@ async def send_backup(bot, targets=None) -> dict:
 
     if sent_to:
         await kv_set("backup_last_run", datetime.utcnow().isoformat())
+    else:
+        # Hech kimga yetib bormadi: adminlarga qisqa ogohlantirish
+        for target in targets or _recipients():
+            try:
+                await bot.send_message(
+                    target,
+                    "⚠️ Bugungi baza zaxirasi yuborilmadi (Telegram javob bermadi).\n"
+                    "Iltimos, /zaxira buyrug'ini bosing.",
+                )
+            except Exception:
+                pass
 
     return {
         "size_mb": size_mb,

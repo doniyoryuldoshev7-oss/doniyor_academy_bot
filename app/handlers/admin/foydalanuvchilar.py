@@ -90,7 +90,7 @@ async def approve_user(c: CallbackQuery):
         user.registration_status = "approved"
         await s.commit()
 
-        full_name = user.full_name or "Foydalanuvchi"
+        full_name = html.escape(user.full_name or "Foydalanuvchi")
 
     try:
         await _tg_retry(lambda: c.bot.send_message(
@@ -138,7 +138,7 @@ async def reject_user(c: CallbackQuery):
         user.registration_status = "rejected"
         await s.commit()
 
-        full_name = user.full_name or "Foydalanuvchi"
+        full_name = html.escape(user.full_name or "Foydalanuvchi")
 
     try:
         await _tg_retry(lambda: c.bot.send_message(

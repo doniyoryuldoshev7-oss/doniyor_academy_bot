@@ -1,4 +1,5 @@
 from ..numfmt import pct_1
+import html
 import re
 import asyncio
 import os
@@ -296,11 +297,14 @@ async def topics(c, state):
     async with SessionLocal() as s: 
         sub = await s.get(Subject, sid)
         xs = (await s.scalars(select(Topic).where(Topic.subject_id == sid).order_by(Topic.name))).all()
+    if sub is None or not getattr(sub, "is_active", True):
+        # eski xabardagi o'chirilgan fan tugmasi: yangilangan fanlar ro'yxati ko'rsatiladi
+        return await subjects(c, state)
     xs = sorted(xs, key=tkey)
     kb = [[InlineKeyboardButton(text=f'📖 {x.name}', callback_data=f'topic:{x.id}')] for x in xs]
     kb.append([InlineKeyboardButton(text='⬅️ Orqaga', callback_data='subjects')])
     kb.append([InlineKeyboardButton(text='🏠 Bosh menyu', callback_data='home')])
-    await edit_or_answer(c.message, f'📚 <b>{sub.name}</b>\n\nMavzuni tanlang:', reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
+    await edit_or_answer(c.message, f'📚 <b>{html.escape(sub.name)}</b>\n\nMavzuni tanlang:', reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
     await c.answer()
 
 @router.callback_query(F.data.startswith('topic:'))
@@ -322,6 +326,10 @@ async def choose(c, state):
             )
             or 0
         )
+
+    if topic is None:
+        await c.answer("Bu mavzu endi yo'q.", show_alert=True)
+        return
 
     if not count:
         await c.answer(
@@ -958,7 +966,7 @@ async def profile(c):
 
     await edit_or_answer(c.message, 
         f"👤 <b>Profil</b>\n\n"
-        f"Ism: {u.full_name}\n"
+        f"Ism: {html.escape(u.full_name or '')}\n"
         f"Username: @{u.username or '—'}\n"
         f"Testlar: {u.total_tests}\n"
         f"Savollar: {u.total_questions}\n"
