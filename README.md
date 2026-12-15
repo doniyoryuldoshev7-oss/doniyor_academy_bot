@@ -1,84 +1,29 @@
-# Doniyor Academy Telegram Bot — v1.0
+# Doniyor Academy bot
 
-Professional educational Telegram bot starter built with Python, aiogram 3, SQLAlchemy 2 async ORM and PostgreSQL.
+Tarix fanidan test, imtihon va takrorlash uchun Telegram bot va veb-ilova (Telegram Mini App).
+Bot va veb-ilova bitta jarayonda ishlaydi: Python, aiogram 3, aiohttp, SQLAlchemy 2 (async), PostgreSQL.
 
-## v1 features
-- /start registration
-- Main menu
-- Profile
-- Subjects and topics
-- Test engine
-- Immediate answer feedback
-- Score/result calculation
-- Personal statistics
-- Leaderboard
-- Admin-only panel
-- Add subjects/topics/questions from Telegram
-- Broadcast text messages
-- Seed demo data
+Batafsil qoidalar va arxitektura: [CLAUDE.md](CLAUDE.md).
 
-## 1. Requirements
-- Python 3.10+
-- PostgreSQL 14+
-- Telegram bot token from @BotFather
+## Ishga tushirish (Railway)
 
-## 2. Install
+- Loyiha `unique-cooperation`, servis `doniyor_academy_bot`, start buyrug'i `python -u -m app`.
+- `master` tarmog'iga push bo'lsa, Railway o'zi deploy qiladi.
+- Sozlamalar faqat Railway Variables'da: `BOT_TOKEN`, `DATABASE_URL`, `ADMIN_IDS`, `WEB_APP_URL`,
+  ixtiyoriy `SUPERADMIN_IDS`, `ARCHIVE_CHAT_ID`, `SMART_REVIEW_ENABLED`, `GEMINI_API_KEY`, `BACKUP_*`.
+  Token va kalitlar kodga yozilmaydi.
+- Bot webhook orqali ishlaydi (`/telegram/webhook`), veb-ilova `/app`, holat tekshiruvi `/health`.
+
+## Zaxira
+
+Har kuni 03:00 da (Toshkent) butun baza adminlarga Telegram orqali yuboriladi; qo'lda: `/zaxira`.
+Tiklash: `tools/db_tiklash.py`.
+
+## Tekshiruv
+
 ```bash
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# Linux/macOS:
-source .venv/bin/activate
-
-pip install -r requirements.txt
+pip install -r requirements.txt pytest
+python -m pytest -q tests          # bazali testlar uchun TEST_DATABASE_URL kerak
 ```
 
-## 3. Configure
-Copy `.env.example` to `.env` and set:
-- BOT_TOKEN
-- DATABASE_URL
-- ADMIN_IDS
-
-Example:
-```env
-BOT_TOKEN=123456:REPLACE_ME
-DATABASE_URL=postgresql+asyncpg://postgres:password@localhost:5432/doniyor_academy
-ADMIN_IDS=123456789
-```
-
-## 4. Create database
-Create an empty PostgreSQL database named `doniyor_academy`, then run:
-```bash
-python -m app.seed
-```
-
-## 5. Start
-```bash
-python -m app
-```
-
-The bot uses long polling in v1. For production, webhook + HTTPS can be added later.
-
-## Project structure
-```text
-app/
-  __main__.py
-  config.py
-  db.py
-  models.py
-  keyboards.py
-  handlers/
-    start.py
-    student.py
-    admin.py
-  services/
-    stats.py
-    quiz.py
-  seed.py
-requirements.txt
-.env.example
-```
-
-Security:
-- Never put the real bot token in source code or Git.
-- Keep `.env` private.
+GitHub'da har PR va `master` ga push avtomatik tekshiriladi (`.github/workflows/tekshiruv.yml`).

@@ -47,7 +47,7 @@ from ..numfmt import pct_int
 import logging
 import random
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy import case, func, select
 

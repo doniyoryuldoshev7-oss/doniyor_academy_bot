@@ -23,8 +23,8 @@ if database_url.startswith("postgresql"):
     _engine_kwargs = dict(
         pool_pre_ping=True,
         pool_recycle=1800,
-        pool_size=10,
-        max_overflow=20,
+        pool_size=5,
+        max_overflow=10,
         # Bitta so'rov osilib qolsa, butun bot to'xtab qolmasin:
         # 2 daqiqadan uzoq javobsiz so'rov va 5 daqiqa ochiq qolgan
         # tranzaksiya avtomatik uziladi, ulanish pulga qaytadi.

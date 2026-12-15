@@ -3,7 +3,6 @@ from pathlib import Path
 import ast
 import importlib.util
 import re
-import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 admin_path = ROOT / "app" / "handlers" / "admin.py"
