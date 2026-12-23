@@ -42,7 +42,9 @@ IG_LIMIT, IG_MIN, IG_MAX = 300 * MB, 3, 15 * 60  # Reels chegaralari
 DOWNLOAD_SECONDS = 20 * 60
 TMP = Path(tempfile.gettempdir()) / "yordamchi"
 POLL_DELAY = 4  # savollar orasida soniya (Telegram kanalga daqiqasiga ~20 xabar beradi)
-SONLAR = (5, 10, 15, 20, 30)
+SONLAR = (5, 10, 15, 20, 30)  # aralash (butun fan)
+MAVZU_SONLAR = (1, 2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 30)  # bitta mavzudan
+JAMI = 40  # bitta viktorinada eng ko'pi
 DRAFT_SECONDS = 3600
 JOB_KEY = "yordamchi_ish:"
 
@@ -274,37 +276,69 @@ async def mavzular(chat_id: int, sid: int) -> list[dict]:
 _drafts: dict[str, dict] = {}
 
 
-async def qoralama(uid: int, chat_id: int, sid: int, tid: int, n: int) -> dict | None:
-    """Tasdiqlash uchun aniq savollar to'plami. tid=0 — butun fan aralash. Savol qolmagan bo'lsa None."""
+async def qoralama(uid: int, chat_id: int, tanlov: list[tuple[int, int]], sid: int = 0) -> dict | None:
+    """Tasdiqlash uchun aniq savollar to'plami. Savol qolmagan bo'lsa None.
+
+    tanlov — [(mavzu, nechta savol)], tanlangan tartibda; mavzu 0 bo'lsa — `sid` fanining hamma mavzusidan aralash.
+    """
     for k in [k for k, d in _drafts.items() if d["till"] < time.time()]:
         _drafts.pop(k, None)
+    seen, bolimlar, joy = set(), [], JAMI
     async with SessionLocal() as s:
         ch = await s.get(QuizChannel, chat_id)
-        sub = await s.get(Subject, sid)
-        top = await s.get(Topic, tid) if tid else None
-        if ch is None or sub is None or (tid and (top is None or top.subject_id != sid)):
+        if ch is None:
             return None
-        rows = (await s.execute(
-            select(Question.id, Question.text).join(Topic, Topic.id == Question.topic_id)
-            .where(Topic.subject_id == sid, *([Question.topic_id == tid] if tid else []), *_yaroqli(), _yangi(chat_id))
-        )).all()
-    if not rows:
+        for tid, n in tanlov:
+            top = await s.get(Topic, tid) if tid else None
+            sub = await s.get(Subject, top.subject_id if top else sid)
+            if sub is None or (tid and top is None):
+                continue
+            rows = (await s.execute(
+                select(Question.id, Question.text).join(Topic, Topic.id == Question.topic_id)
+                .where(Question.topic_id == tid if tid else Topic.subject_id == sid, *_yaroqli(), _yangi(chat_id)))).all()
+            random.shuffle(rows)
+            chosen = []
+            for qid, text in rows:
+                if len(chosen) >= min(n, joy):
+                    break
+                key = re.sub(r"\W+", "", text.casefold())  # bir xil matnli savol bitta viktorinaga ikki marta tushmasin
+                if key not in seen:
+                    seen.add(key)
+                    chosen.append((qid, text.strip()))
+            if chosen:
+                joy -= len(chosen)
+                bolimlar.append({"subject": sub.name, "topic": top.name if top else "Aralash mavzular",
+                                 "ids": [c[0] for c in chosen], "texts": [c[1] for c in chosen]})
+    if not bolimlar:
         return None
-    # Bir xil matnli savollar bitta viktorinaga ikki marta tushmasin
-    random.shuffle(rows)
-    seen, chosen = set(), []
-    for qid, text in rows:
-        key = re.sub(r"\W+", "", text.casefold())
-        if key not in seen:
-            seen.add(key)
-            chosen.append((qid, text.strip()))
-        if len(chosen) == max(1, min(n, SONLAR[-1])):
-            break
-    d = {"key": secrets.token_hex(6), "uid": uid, "chat_id": chat_id, "channel": ch.title, "subject": sub.name,
-         "topic": top.name if top else "Aralash mavzular", "sid": sid, "tid": tid, "n": n,
-         "ids": [c[0] for c in chosen], "texts": [c[1] for c in chosen], "till": time.time() + DRAFT_SECONDS}
+    d = {"key": secrets.token_hex(6), "uid": uid, "chat_id": chat_id, "channel": ch.title, "groups": bolimlar,
+         "ids": [i for b in bolimlar for i in b["ids"]], "till": time.time() + DRAFT_SECONDS}
     _drafts[d["key"]] = d
     return d
+
+
+def _qisqa(text: str, n: int) -> str:
+    return html.escape(text if len(text) <= n else text[:n - 1].rstrip() + "…")
+
+
+def mavzular_matni(d: dict, savollar: bool, limit: int = 3700) -> str:
+    """Fan va mavzular ro'yxati: kanal uchun (sarlavha) yoki egasiga tekshirish uchun (savollari bilan)."""
+    out = ""
+    for uz_t, uz_q in ((90, 90), (60, 60), (36, 38)):  # Telegram xabariga (4096 belgi) sig'guncha qisqartiriladi
+        lines, fan, n = [], None, 0
+        for b in d["groups"]:
+            if b["subject"] != fan:
+                fan = b["subject"]
+                lines.append(("\n" if lines else "") + f"📚 <b>{_qisqa(fan, uz_t)}</b>")
+            soni = f" — {len(b['ids'])} ta" if len(d["groups"]) > 1 else ""
+            lines.append(f"📖 {_qisqa(b['topic'], uz_t)}{soni}")
+            for t in b["texts"] if savollar else []:
+                n += 1
+                lines.append(f"{n}. {_qisqa(' '.join(t.split()), uz_q)}")
+        out = "\n".join(lines)
+        if len(html.unescape(out)) <= limit:
+            break
+    return out
 
 
 def qoralama_ol(key: str, uid: int) -> dict | None:
@@ -367,8 +401,7 @@ def viktorina_chiqar(bot, uid: int, d: dict) -> bool:
         n, xato = 0, ""
         try:
             await _tg(lambda: bot.send_message(
-                d["chat_id"], f"📝 <b>{html.escape(d['subject'])}</b>\n{html.escape(d['topic'])}\n\n"
-                              f"{len(d['ids'])} ta savol. Omad!"))
+                d["chat_id"], f"📝 <b>Viktorina</b>\n\n{mavzular_matni(d, False)}\n\n{len(d['ids'])} ta savol. Omad!"))
             for qid in d["ids"]:
                 async with SessionLocal() as s:
                     q = await s.get(Question, qid)
