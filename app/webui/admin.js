@@ -35,6 +35,7 @@
     if (ME.admin) t.push(menuTile("check", "g", "🔎 Saralash", "Yangi savollarni tekshirish", () => (OQ.saralash ? OQ.saralash(admin) : soon("Saralash"))));
     if (ME.admin) t.push(menuTile("chart", "g", "Statistika", "Tizim statistikasi", () => (OQ.adminStats ? OQ.adminStats() : soon("Statistika"))));
     if (ME.admin) t.push(menuTile("check", "o", "Fan limiti", "To'lov cheklari va sozlamalar", () => (OQ.limit ? OQ.limit.admin(admin) : soon("Fan limiti"))));
+    if (ME.owner) t.push(menuTile("gear", "p", "🛠 Yordamchi", "Video chiqarish, kanalga viktorina", () => (OQ.yordamchi ? OQ.yordamchi(admin) : soon("Yordamchi"))));
     screen(ME.admin || ME.editor ? "Admin panel" : "Ustoz bo'limi", "Kerakli bo'limni tanlang:", home, tiles(...t));
   }
 

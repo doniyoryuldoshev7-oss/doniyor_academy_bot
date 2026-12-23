@@ -228,6 +228,9 @@ async def main():
     from .handlers import til
 
     dp.include_router(til.router)
+    from .handlers import yordamchi
+
+    dp.include_router(yordamchi.router)
     dp.include_router(admin.router)
 
     app = create_app()
@@ -357,6 +360,11 @@ async def main():
     from .services.saralash import kalit_loop
 
     kalit_task = asyncio.create_task(kalit_loop(bot))  # kaliti shubhali savollar → saralash
+
+    # Yordamchi: qayta ishga tushganda uzilib qolgan yuklash/viktorina haqida xabar
+    from .services.yordamchi import uzilgan_ish
+
+    await uzilgan_ish(bot)
 
     # Qayta ishga tushishdan oldin boshlangan guruh testlarini tekshirish
     try:

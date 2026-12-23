@@ -245,12 +245,20 @@ def topic_kb(topics, prefix="adm:qtopic"):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def _owner_menu(uid: int):
+    """Admin menyu; bosh adminga (faqat unga) oxirida «🛠 Yordamchi» tugmasi qo'shiladi."""
+    menu = admin_menu(limited=not is_admin(uid))
+    if is_superadmin(uid):
+        menu.inline_keyboard.insert(-1, [InlineKeyboardButton(text="🛠 Yordamchi", callback_data="yor:home")])
+    return menu
+
+
 async def show_admin(target, answer=True):
     text = "⚙️ <b>Doniyor Academy — Admin panel</b>\n\n" "Kerakli amalni tanlang:"
 
     if isinstance(target, CallbackQuery):
         try:
-            await target.message.edit_text(text, reply_markup=admin_menu(limited=not is_admin(target.from_user.id)))
+            await target.message.edit_text(text, reply_markup=_owner_menu(target.from_user.id))
         except Exception as e:
             if "message is not modified" not in str(e):
                 raise
@@ -259,4 +267,4 @@ async def show_admin(target, answer=True):
             await target.answer()
 
     else:
-        await target.answer(text, reply_markup=admin_menu(limited=not is_admin(target.from_user.id)))
+        await target.answer(text, reply_markup=_owner_menu(target.from_user.id))

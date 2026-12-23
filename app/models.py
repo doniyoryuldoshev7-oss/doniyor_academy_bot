@@ -551,3 +551,34 @@ class MapWeak(Base):
     place: Mapped[str] = mapped_column(String(16))
     lvl: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SocialAccount(Base):
+    """«🛠 Yordamchi»: ulangan Instagram / YouTube akkaunti. Zaxira fayliga kirmaydi (ichida kirish kaliti bor)."""
+    __tablename__ = "yor_social_accounts"
+
+    platform: Mapped[str] = mapped_column(String(20), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(100), default="")
+    name: Mapped[str] = mapped_column(String(255), default="")
+    access_token: Mapped[str] = mapped_column(Text, default="")
+    refresh_token: Mapped[str] = mapped_column(Text, default="")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class QuizChannel(Base):
+    """«🛠 Yordamchi»: viktorina chiqadigan kanal (bot u yerda admin)."""
+    __tablename__ = "yor_channels"
+
+    chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class QuizChannelSent(Base):
+    """Kanalga chiqqan savollar: bitta savol bitta kanalga ikki marta chiqmaydi."""
+    __tablename__ = "yor_channel_sent"
+
+    chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    question_id: Mapped[int] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), primary_key=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

@@ -43,7 +43,7 @@ log = logging.getLogger(__name__)
 router = Router()
 
 # Zaxiraga kirmaydigan jadvallar (vaqtinchalik holat)
-SKIP_TABLES = {"fsm_storage", "bot_kv"}
+SKIP_TABLES = {"fsm_storage", "bot_kv", "yor_social_accounts"}  # oxirgisida Instagram/YouTube kaliti bor
 CHUNK_ROWS = 1000
 # Telegram bot fayl chegarasi 50 MB; zaxira bilan
 PART_BYTES = 45 * 1024 * 1024
