@@ -10,3 +10,6 @@ python-dotenv==1.2.4
 openpyxl==3.1.5
 Pillow==13.0.0
 python-docx==1.2.0
+# Faqat 20 MB dan katta videoni Telegram'dan olishda, alohida jarayonda ishlaydi
+Telethon==1.46.0
+cryptg==0.6.1

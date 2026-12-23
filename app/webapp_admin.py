@@ -100,11 +100,11 @@ def snippet(text, n=70):
 
 # ---------------------------------------------------------------
 async def api_g_me(request):
-    from .admin_roles import can_add_questions, is_full_admin, is_teacher
+    from .admin_roles import can_add_questions, is_full_admin, is_superadmin, is_teacher
 
     tg = request["tg_id"]
     return web.json_response({"admin": bool(is_full_admin(tg)), "editor": bool(await can_add_questions(tg)),
-                              "teacher": bool(await is_teacher(tg))})
+                              "teacher": bool(await is_teacher(tg)), "owner": bool(is_superadmin(tg))})
 
 
 async def api_g_tree(request):
