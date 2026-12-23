@@ -308,7 +308,7 @@ def test_viktorina_yaroqli_va_takrorsiz():
     async def go():
         ch, sid, tid = await _savollar()
         assert [f["count"] for f in await y.fanlar(ch) if f["id"] == sid] == [8]
-        d = await y.qoralama(OWNER, ch, sid, tid, 5)
+        d = await y.qoralama(OWNER, ch, [(tid, 5)])
         assert len(d["ids"]) == 5
         assert y.qoralama_ol(d["key"], 1) is None  # boshqa admin ololmaydi
         assert y.qoralama_ol(d["key"], OWNER) and y.qoralama_ol(d["key"], OWNER) is None
@@ -316,7 +316,7 @@ def test_viktorina_yaroqli_va_takrorsiz():
         assert y.viktorina_chiqar(bot, OWNER, d)
         await _kut()
         assert len(bot.polls) == 3 and "3/5" in bot.texts[-1][1]
-        d2 = await y.qoralama(OWNER, ch, sid, 0, 30)
+        d2 = await y.qoralama(OWNER, ch, [(0, 30)], sid)
         assert not set(d["ids"][:3]) & set(d2["ids"])
         bot2 = SoxtaBot()
         y.viktorina_chiqar(bot2, OWNER, d2)
@@ -325,6 +325,29 @@ def test_viktorina_yaroqli_va_takrorsiz():
             assert p["options"][p["correct_option_id"]] == "b<" and p["question_parse_mode"] is None
         assert len(bot2.polls) == len(d2["ids"])
     run(go())
+
+
+@baza
+def test_viktorina_bir_nechta_mavzu():
+    async def go():
+        ch, _, t1 = await _savollar()
+        ch2, _, t2 = await _savollar()  # boshqa fan
+        d = await y.qoralama(OWNER, ch, [(t2, 3), (t1, 4), (999999, 5)])
+        # ikkala mavzuda savol matnlari bir xil: takror matn olinmaydi, tartib tanlangandek
+        assert [len(g["ids"]) for g in d["groups"]] == [3, 4]
+        bot = SoxtaBot()
+        y.viktorina_chiqar(bot, OWNER, d)
+        await _kut()
+        bosh = bot.texts[0][1]
+        assert len(bot.polls) == 7 and "— 3 ta" in bosh and "— 4 ta" in bosh and "7 ta savol" in bosh
+    run(go())
+
+
+def test_uzun_royxat_xabarga_sigadi():
+    import html
+    d = {"groups": [{"subject": "F" * 200, "topic": f"{i}" + "<" * 200, "ids": [i], "texts": ["&" * 300]} for i in range(y.JAMI)]}
+    for savol in (True, False):
+        assert len(html.unescape(y.mavzular_matni(d, savol))) < 3900
 
 
 @baza
@@ -349,7 +372,7 @@ def test_veb_faqat_egasiga(monkeypatch):
         assert [(await c.get(u, headers=A)).status for u in yollar] == [403] * 3
         assert [(await c.post(f"/api/yor/{u}", json={}, headers=A)).status for u in ("login", "off", "draft", "send")] == [403] * 4
         assert [(await c.get(u, headers=E)).status for u in yollar] == [200] * 3
-        d = await (await c.post("/api/yor/draft", json={"channel": str(ch), "subject": sid, "topic": tid, "count": 5}, headers=E)).json()
+        d = await (await c.post("/api/yor/draft", json={"channel": str(ch), "picks": [{"topic": tid, "count": 5}]}, headers=E)).json()
         r = [(await c.post("/api/yor/send", json={"key": d["key"]}, headers=E)).status for _ in range(2)]
         await _kut()
         assert r == [200, 400] and len(bot.polls) == 5

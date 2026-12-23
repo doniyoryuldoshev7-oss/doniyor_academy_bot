@@ -98,14 +98,18 @@ async def api_mavzular(request):
 @_owner
 async def api_qoralama(request):
     d = await _json(request)
-    try:
-        args = [int(d[k]) for k in ("channel", "subject", "topic", "count")]
+    try:  # {channel, picks: [{topic, count}]} yoki {channel, subject, count} — butun fan aralash
+        ch, sid = int(d["channel"]), int(d.get("subject") or 0)
+        tanlov = [(0, int(d["count"]))] if sid else [(int(p["topic"]), int(p["count"])) for p in d["picks"][:y.JAMI]]
     except (KeyError, TypeError, ValueError):
         return _err("So'rov noto'g'ri.")
-    r = await y.qoralama(request["tg_id"], *args)
+    if not sid and any(t <= 0 for t, _ in tanlov):
+        return _err("So'rov noto'g'ri.")
+    r = await y.qoralama(request["tg_id"], ch, tanlov, sid)
     if r is None:
         return _err("Savol qolmagan yoki kanal o'chirilgan.")
-    return web.json_response({k: r[k] for k in ("key", "channel", "subject", "topic", "texts")})
+    return web.json_response({"key": r["key"], "channel": r["channel"], "count": len(r["ids"]),
+                              "groups": [{k: g[k] for k in ("subject", "topic", "texts")} for g in r["groups"]]})
 
 
 @_owner

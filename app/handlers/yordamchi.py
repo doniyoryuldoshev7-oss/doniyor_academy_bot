@@ -3,7 +3,7 @@
 Joylashuvi: app/handlers/yordamchi.py
 
 🎬 Video chiqarish: tayyor video → matn → YouTube / Instagram tanlash → tasdiq.
-🧩 Kanalga viktorina: kanal → fan → mavzu → soni → savollarni ko'rish → tasdiq.
+🧩 Kanalga viktorina: kanal → fan → mavzular (har biriga alohida son) → savollarni ko'rish → tasdiq.
 🔗 Ulanishlar: YouTube, Instagram va kanallar.
 Mantiq: app/services/yordamchi.py, app/services/ijtimoiy.py.
 """
@@ -353,51 +353,115 @@ async def _fanlar(c: CallbackQuery, ch: int, back: str) -> None:
                              [_b("⬅️ Orqaga", back)]))
 
 
-@router.callback_query(F.data.regexp(r"^yor:qs:-?\d+:\d+:\d+$"))
-async def vik_mavzu(c: CallbackQuery):
-    ch, sid, page = map(int, c.data.split(":")[2:])
+async def _savat(state: FSMContext, ch: int) -> dict[int, int]:
+    """Shu kanal uchun tanlangan mavzular: mavzu -> savollar soni (tanlangan tartibda)."""
+    v = (await state.get_data()).get("yor_savat") or {}
+    return {int(k): n for k, n in v["mavzu"]} if v.get("ch") == ch else {}
+
+
+async def _savat_yoz(state: FSMContext, ch: int, savat: dict[int, int]) -> None:
+    await state.update_data(yor_savat={"ch": ch, "mavzu": [[k, n] for k, n in savat.items()]})
+
+
+async def _mavzular(c: CallbackQuery, state: FSMContext, ch: int, sid: int, page: int) -> None:
     ms = await y.mavzular(ch, sid)
+    savat = await _savat(state, ch)
     pages = max(1, -(-len(ms) // PAGE))
     page = min(page, pages - 1)
-    rows = [[_b(f"🔀 Aralash (butun fan) · {sum(m['count'] for m in ms)}", f"yor:qt:{ch}:{sid}:0")]] if ms else []
-    rows += [[_b(f"📖 {m['name'][:50]} · {m['count']}", f"yor:qt:{ch}:{sid}:{m['id']}")]
-             for m in ms[page * PAGE:(page + 1) * PAGE]]
+    rows = [[_b(f"▶️ Davom etish · {len(savat)} mavzu, {sum(savat.values())} savol", f"yor:qk:{ch}")],
+            [_b("🗑 Tanlovni tozalash", f"yor:qx:{ch}:{sid}:{page}")]] if savat else []
+    if ms and not savat:
+        rows.append([_b(f"🔀 Aralash (butun fan) · {sum(m['count'] for m in ms)}", f"yor:qt:{ch}:{sid}:0")])
+    for m in ms[page * PAGE:(page + 1) * PAGE]:
+        n = savat.get(m["id"])
+        text = f"✅ {n} ta · {m['name'][:50]}" if n else f"📖 {m['name'][:50]} · {m['count']}"
+        rows.append([_b(text, f"yor:qt:{ch}:{sid}:{m['id']}")])
     if pages > 1:
         nav = [_b("◀️", f"yor:qs:{ch}:{sid}:{page - 1}")] if page else []
         nav.append(_b(f"{page + 1}/{pages}", f"yor:qs:{ch}:{sid}:{page}"))
         nav += [_b("▶️", f"yor:qs:{ch}:{sid}:{page + 1}")] if page < pages - 1 else []
         rows.append(nav)
-    rows.append([_b("⬅️ Orqaga", f"yor:qc:{ch}")])
-    await _show(c, "Mavzuni tanlang:" if ms else "Bu fanda yangi savol qolmagan.", InlineKeyboardMarkup(inline_keyboard=rows))
+    rows.append([_b("⬅️ Fanlar", f"yor:qc:{ch}")])
+    text = "Mavzuni tanlang. Bir nechta mavzu tanlasa ham bo'ladi: har biriga savol sonini alohida belgilaysiz." if ms \
+        else "Bu fanda yangi savol qolmagan."
+    await _show(c, text, InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@router.callback_query(F.data.regexp(r"^yor:qs:-?\d+:\d+:\d+$"))
+async def vik_mavzu(c: CallbackQuery, state: FSMContext):
+    await _mavzular(c, state, *map(int, c.data.split(":")[2:]))
+
+
+@router.callback_query(F.data.regexp(r"^yor:qx:-?\d+:\d+:\d+$"))
+async def vik_tozala(c: CallbackQuery, state: FSMContext):
+    ch, sid, page = map(int, c.data.split(":")[2:])
+    await _savat_yoz(state, ch, {})
+    await _mavzular(c, state, ch, sid, page)
 
 
 @router.callback_query(F.data.regexp(r"^yor:qt:-?\d+:\d+:\d+$"))
-async def vik_son(c: CallbackQuery):
+async def vik_son(c: CallbackQuery, state: FSMContext):
     ch, sid, tid = map(int, c.data.split(":")[2:])
-    bor = sum(m["count"] for m in await y.mavzular(ch, sid) if tid in (0, m["id"]))
-    sonlar = [n for n in y.SONLAR if n < bor] + ([bor] if 0 < bor <= y.SONLAR[-1] else [])
+    ms = await y.mavzular(ch, sid)
+    savat = await _savat(state, ch)
+    page = next((i // PAGE for i, m in enumerate(ms) if m["id"] == tid), 0)
+    bor = sum(m["count"] for m in ms if tid in (0, m["id"]))
+    joy = min(bor, y.JAMI - sum(n for t, n in savat.items() if t != tid)) if tid else min(bor, y.SONLAR[-1])
+    royxat = y.MAVZU_SONLAR if tid else y.SONLAR
+    sonlar = [n for n in royxat if n < joy] + ([joy] if 0 < joy <= royxat[-1] else [royxat[-1]] if joy > 0 else [])
     btns = [_b(f"{n} ta", f"yor:qn:{ch}:{sid}:{tid}:{n}") for n in sonlar]
-    await _show(c, "Nechta savol chiqsin?" if bor else "Yangi savol qolmagan.",
-                _kb(btns[:3], btns[3:], [_b("⬅️ Orqaga", f"yor:qs:{ch}:{sid}:0")]))
+    rows = [btns[i:i + 4] for i in range(0, len(btns), 4)]
+    if tid in savat:
+        rows.append([_b("❌ Bu mavzuni olib tashlash", f"yor:qn:{ch}:{sid}:{tid}:0")])
+    rows.append([_b("⬅️ Orqaga", f"yor:qs:{ch}:{sid}:{page}")])
+    nom = next((html.escape(m["name"]) for m in ms if m["id"] == tid), "Aralash (butun fan)")
+    text = f"<b>{nom}</b>\n\nNechta savol chiqsin?" if joy > 0 else "Yangi savol qolmagan." if not bor \
+        else f"Bitta viktorinada ko'pi bilan {y.JAMI} ta savol bo'ladi. Joy qolmadi."
+    await _show(c, text, InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 @router.callback_query(F.data.regexp(r"^yor:qn:-?\d+:\d+:\d+:\d+$"))
-async def vik_korish(c: CallbackQuery):
+async def vik_son_tanlandi(c: CallbackQuery, state: FSMContext):
     ch, sid, tid, n = map(int, c.data.split(":")[2:])
-    d = await y.qoralama(c.from_user.id, ch, sid, tid, n)
+    if not tid:  # aralash: darhol ko'rish
+        await _korish(c, ch, [(0, n)], sid, c.data, f"yor:qt:{ch}:{sid}:0")
+        return
+    savat = await _savat(state, ch)
+    n = min(n, y.JAMI - sum(k for t, k in savat.items() if t != tid))
+    if n > 0:
+        savat[tid] = n
+    else:
+        savat.pop(tid, None)
+    await _savat_yoz(state, ch, savat)
+    page = next((i // PAGE for i, m in enumerate(await y.mavzular(ch, sid)) if m["id"] == tid), 0)
+    await _mavzular(c, state, ch, sid, page)
+
+
+@router.callback_query(F.data.regexp(r"^yor:qk:-?\d+$"))
+async def vik_savat(c: CallbackQuery, state: FSMContext):
+    ch = int(c.data.split(":")[2])
+    savat = await _savat(state, ch)
+    if not savat:
+        await c.answer("Avval mavzu tanlang.", show_alert=True)
+        return
+    await _korish(c, ch, list(savat.items()), 0, c.data, f"yor:qc:{ch}")
+
+
+async def _korish(c: CallbackQuery, ch: int, tanlov: list, sid: int, yana: str, orqaga: str) -> None:
+    d = await y.qoralama(c.from_user.id, ch, tanlov, sid)
     if d is None:
         await c.answer("Savol qolmagan yoki kanal o'chirilgan.", show_alert=True)
         return
-    lines = [f"🧩 <b>{html.escape(d['subject'])}</b>", html.escape(d["topic"]), f"📢 {html.escape(d['channel'])}", ""]
-    lines += [f"{i}. {html.escape(t[:90])}{'…' if len(t) > 90 else ''}" for i, t in enumerate(d["texts"], 1)]
-    lines += ["", f"{len(d['ids'])} ta savol kanalga chiqsinmi?"]
-    await _show(c, "\n".join(lines), _kb(
-        [_b("✅ Kanalga chiqarish", f"yor:qgo:{d['key']}")], [_b("🔀 Boshqa savollar", c.data)],
-        [_b("⬅️ Orqaga", f"yor:qt:{ch}:{sid}:{tid}")]))
+    rows = [[_b("✅ Kanalga chiqarish", f"yor:qgo:{d['key']}")], [_b("🔀 Boshqa savollar", yana)]]
+    if not sid:
+        rows.append([_b("➕ Yana mavzu qo'shish", orqaga)])
+    rows.append([_b("⬅️ Orqaga", orqaga)] if sid else [_b("❌ Bekor qilish", "yor:home")])
+    await _show(c, f"🧩 <b>Tekshiring</b> · 📢 {html.escape(d['channel'])}\n\n{y.mavzular_matni(d, True)}\n\n"
+                   f"{len(d['ids'])} ta savol kanalga chiqsinmi?", InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 @router.callback_query(F.data.startswith("yor:qgo:"))
-async def vik_tasdiq(c: CallbackQuery, bot):
+async def vik_tasdiq(c: CallbackQuery, state: FSMContext, bot):
     if y.band("viktorina"):
         await c.answer("Oldingi viktorina hali chiqmoqda. Tugagach qayta bosing.", show_alert=True)
         return
@@ -406,5 +470,6 @@ async def vik_tasdiq(c: CallbackQuery, bot):
         await c.answer("Bu ro'yxat eskirgan. Mavzuni qaytadan tanlang.", show_alert=True)
         return
     y.viktorina_chiqar(bot, c.from_user.id, d)
+    await state.update_data(yor_savat=None)
     await _show(c, f"⏳ {len(d['ids'])} ta savol chiqmoqda, taxminan {len(d['ids']) * (y.POLL_DELAY + 1) // 60 + 1} daqiqa. "
                    "Tugagach xabar beraman.", _kb([_b("🛠 Yordamchi", "yor:home")]))
