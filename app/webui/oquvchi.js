@@ -180,7 +180,15 @@
       el("div", { class: "card" }, el("div", { class: "hint", style: "margin-bottom:8px" }, "Nechta savol:"), box),
       el("div", { class: "card" }, el("div", { class: "hint", style: "margin-bottom:8px" }, "💡 Izoh va manba qachon ko'rsatilsin:"), izBox),
       izInfo,
-      el("button", { class: "btn", onclick: () => startQuiz(t.id, size) }, icon("play"), "Testni boshlash"));
+      el("button", { class: "btn", onclick: () => startQuiz(t.id, size) }, icon("play"), "Testni boshlash"),
+      el("button", { class: "btn alt", onclick: () => karvon(t.id) }, "🐪 Brauzerda ishlash (Karvon testi)"));
+  }
+  /* brauzerdagi alohida test sahifasi (/test): kirilgan holda, tanlangan mavzu bilan ochiladi */
+  async function karvon(topicId) {
+    let r;
+    try { r = await api("/api/kv/link", { method: "POST", body: "{}" }); } catch (e) { return toast(e.message); }
+    const url = r.url + "&t=" + topicId, T = window.Telegram && window.Telegram.WebApp;
+    try { if (T && T.openLink) T.openLink(url); else window.open(url, "_blank"); } catch (e) { window.open(url, "_blank"); }
   }
 
   let IZOH = "each";

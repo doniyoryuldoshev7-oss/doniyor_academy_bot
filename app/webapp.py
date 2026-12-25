@@ -120,6 +120,13 @@ async def auth_middleware(request: web.Request, handler):
         if request.path.startswith(SR_PATHS):
             tg = verify_sr_token(request.headers.get("X-Sr-Token", ""), settings.bot_token)
 
+    if tg is None and request.headers.get("X-Kv-Token"):
+        # brauzerdagi Karvon testi (/test): faqat test, fan-mavzu ro'yxati va savol rasmlari
+        from .webapp_karvon import KV_PATHS, verify_kv_token
+
+        if request.path.startswith(KV_PATHS):
+            tg = verify_kv_token(request.headers.get("X-Kv-Token", ""), settings.bot_token)
+
     if tg is None:
         return _err("Kirish tasdiqlanmadi. Ilovani bot ichidagi tugma orqali oching.", 401)
 

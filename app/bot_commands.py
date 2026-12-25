@@ -10,6 +10,7 @@ log = logging.getLogger(__name__)
 COMMON = [
     BotCommand(command="start", description="🏠 Bosh menyu"),
     BotCommand(command="topshiriqlar", description="📋 Topshiriqlar"),
+    BotCommand(command="test", description="🐪 Karvon testi (brauzerda)"),
 ]
 # Faqat adminlar uchun (ularning shaxsiy chatida)
 ADMIN = COMMON + [
