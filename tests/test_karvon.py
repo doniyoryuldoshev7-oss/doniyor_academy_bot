@@ -85,6 +85,18 @@ async def _scenario():
     await c.start_server()
     out = {}
     try:
+        # egasi ochmaguncha o'quvchiga yopiq, egasiga ochiq
+        S1, S2 = {"X-Init-Data": signed(9101)}, {"X-Init-Data": signed(9102)}
+        await kv.set_open(False)
+        os.environ["SUPERADMIN_IDS"] = "9102"
+        settings.admin_ids = "9102"
+        out["closed"] = [(await (await c.get("/api/kv/ready", headers=h)).json())["on"] for h in (S1, S2)]
+        T = {"X-Kv-Token": kv.make_kv_token(9101, settings.bot_token)}
+        out["closed_api"] = [(await c.post("/api/kv/link", json={}, headers=S1)).status, (await c.get("/api/kv/me", headers=T)).status,
+                             (await c.post("/api/kv/start", json={"topic_id": tid}, headers=T)).status,
+                             (await c.get("/api/kv/me", headers=S2)).status]
+        await kv.set_open(True)
+        out["opened"] = (await (await c.get("/api/kv/ready", headers=S1)).json())["on"]
         link = await (await c.post("/api/kv/link", json={}, headers={"X-Init-Data": signed(9101)})).json()
         code = link["url"].split("n=")[1]
         H = {"X-Kv-Token": (await (await c.get("/kvl/check", params={"n": code})).json())["token"]}
@@ -153,9 +165,14 @@ async def _scenario():
 
 
 @pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL yo'q")
-def test_karvon_seansi():
+def test_karvon_seansi(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setenv("SUPERADMIN_IDS", "")
+    monkeypatch.setattr(settings, "admin_ids", settings.admin_ids)
     r = asyncio.run(_scenario())
     seq, ones = r["ids"]
+    assert r["closed"] == [False, True] and r["closed_api"] == [403, 403, 403, 200] and r["opened"]
     assert r["code_once"] == {"expired": True}
     assert r["no_token"] == 401 and r["other_api"] == 401      # kalit faqat Karvon manzillariga kiradi
     assert r["page"] == [200, 200, 200] and r["map"] == ["dots", "img", "rivers"]
@@ -176,3 +193,36 @@ def test_karvon_seansi():
     assert 700 < r["exam"][0] <= 720 and r["exam"][1] == 400 and r["exam"][2] == {"saved": True}
     assert all(set(x) == {"v"} for x in r["exam"][3].values())
     assert r["late"] == {"late": True} and r["exam_end"]["correct"] == 0
+
+
+def test_ochish_tugmasi(monkeypatch):
+    """Faqat bot egasi ocha oladi; tasdiqlangandan keyin buyruqlar menyusi yangilanadi."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    import app.bot_commands as bc
+    import app.handlers.karvon_kirish as kk
+
+    state = {"on": False}
+
+    async def fake_set(on):
+        state["on"] = on
+
+    monkeypatch.setattr(kk, "is_superadmin", lambda uid: uid == 1)
+    monkeypatch.setattr(kk, "set_open", fake_set)
+    menu = AsyncMock()
+    monkeypatch.setattr(bc, "install_commands", menu)
+
+    def press(uid, data):
+        call = MagicMock(data=data, answer=AsyncMock())
+        call.from_user.id = uid
+        call.message.answer, call.message.edit_text = AsyncMock(), AsyncMock()
+        asyncio.run(kk.karvon_ochish(call))
+
+    press(2, "karvon:ha:1")
+    press(1, "karvon:sora:1")
+    press(1, "karvon:yoq:1")
+    assert state["on"] is False and not menu.called
+    press(1, "karvon:ha:1")
+    assert state["on"] is True and menu.await_count == 1
+    press(1, "karvon:ha:0")
+    assert state["on"] is False

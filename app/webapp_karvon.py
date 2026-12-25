@@ -107,6 +107,46 @@ def approve_login(code: str, tg_id: int) -> bool:
     return True
 
 
+# ---------------------------------------------------------------
+#  Kimga ochiq: avval faqat bot egasiga (SUPERADMIN_IDS), u /test dagi tugma bilan o'quvchilarga ochadi
+# ---------------------------------------------------------------
+KV_OPEN = "karvon_ochiq"
+
+
+async def is_open() -> bool:
+    from .services.kv import kv_get
+
+    return await kv_get(KV_OPEN) == "1"
+
+
+async def set_open(on: bool) -> None:
+    from .services.kv import kv_set
+
+    await kv_set(KV_OPEN, "1" if on else "0")
+
+
+async def can_use(tg_id: int) -> bool:
+    from .admin_roles import is_superadmin
+
+    return is_superadmin(tg_id) or await is_open()
+
+
+CLOSED = "Karvon testi hali ochilmagan. Hozircha testlarni bot yoki ilovada ishlang."
+
+
+def _gate(handler):
+    async def wrapped(request):
+        if not await can_use(request["tg_id"]):
+            return _err(CLOSED, 403)
+        return await handler(request)
+    return wrapped
+
+
+async def api_kv_ready(request):
+    """Mini App mavzu ekranida «Brauzerda ishlash» tugmasi chiqsinmi."""
+    return web.json_response({"on": await can_use(request["tg_id"])})
+
+
 def page_url(tg_id: int, request=None) -> str | None:
     """Kirilgan holda ochiladigan 10 daqiqalik havola."""
     from .web_crop import public_base_url
@@ -575,11 +615,12 @@ def setup(app: web.Application) -> None:
     r.add_get("/test", test_page)
     r.add_post("/kvl/new", kvl_new)
     r.add_get("/kvl/check", kvl_check)
-    r.add_post("/api/kv/link", api_kv_link)
-    r.add_get("/api/kv/me", api_kv_me)
-    r.add_get("/api/kv/state", api_kv_state)
-    r.add_get("/api/kv/topic/{id:\\d{1,9}}", api_kv_topic)
-    r.add_post("/api/kv/start", api_kv_start)
-    r.add_post("/api/kv/help", api_kv_help)
-    r.add_post("/api/kv/answer", api_kv_answer)
-    r.add_post("/api/kv/finish", api_kv_finish)
+    r.add_get("/api/kv/ready", api_kv_ready)
+    r.add_post("/api/kv/link", _gate(api_kv_link))
+    r.add_get("/api/kv/me", _gate(api_kv_me))
+    r.add_get("/api/kv/state", _gate(api_kv_state))
+    r.add_get("/api/kv/topic/{id:\\d{1,9}}", _gate(api_kv_topic))
+    r.add_post("/api/kv/start", _gate(api_kv_start))
+    r.add_post("/api/kv/help", _gate(api_kv_help))
+    r.add_post("/api/kv/answer", _gate(api_kv_answer))
+    r.add_post("/api/kv/finish", _gate(api_kv_finish))

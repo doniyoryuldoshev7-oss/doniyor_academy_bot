@@ -175,13 +175,15 @@
       izPaint();
     };
     izPaint();
+    /* Karvon testi tugmasi faqat u ochilgan bo'lsa chiqadi (avval faqat bot egasiga) */
+    const kvBox = el("div", {});
+    api("/api/kv/ready").then((r) => { if (r.on) kvBox.append(el("button", { class: "btn alt", onclick: () => karvon(t.id) }, "🐪 Brauzerda ishlash (Karvon testi)")); }).catch(() => {});
     api("/api/s/izoh").then((r) => { IZOH = r.mode; izPaint(); }).catch(() => {});
     screen(t.name, `Jami savollar: ${t.count}`, () => topics(sid),
       el("div", { class: "card" }, el("div", { class: "hint", style: "margin-bottom:8px" }, "Nechta savol:"), box),
       el("div", { class: "card" }, el("div", { class: "hint", style: "margin-bottom:8px" }, "💡 Izoh va manba qachon ko'rsatilsin:"), izBox),
       izInfo,
-      el("button", { class: "btn", onclick: () => startQuiz(t.id, size) }, icon("play"), "Testni boshlash"),
-      el("button", { class: "btn alt", onclick: () => karvon(t.id) }, "🐪 Brauzerda ishlash (Karvon testi)"));
+      el("button", { class: "btn", onclick: () => startQuiz(t.id, size) }, icon("play"), "Testni boshlash"), kvBox);
   }
   /* brauzerdagi alohida test sahifasi (/test): kirilgan holda, tanlangan mavzu bilan ochiladi */
   async function karvon(topicId) {

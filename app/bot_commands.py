@@ -10,8 +10,9 @@ log = logging.getLogger(__name__)
 COMMON = [
     BotCommand(command="start", description="🏠 Bosh menyu"),
     BotCommand(command="topshiriqlar", description="📋 Topshiriqlar"),
-    BotCommand(command="test", description="🐪 Karvon testi (brauzerda)"),
 ]
+# Karvon testi hali o'quvchilarga ochilmagan bo'lsa, buyruq faqat bot egasining menyusida turadi
+KARVON = BotCommand(command="test", description="🐪 Karvon testi (brauzerda)")
 # Faqat adminlar uchun (ularning shaxsiy chatida)
 ADMIN = COMMON + [
     BotCommand(command="admin", description="⚙️ Admin panel"),
@@ -25,15 +26,23 @@ ADMIN = COMMON + [
 
 async def install_commands(bot: Bot, admin_ids) -> str:
     """Xato bo'lsa bot to'xtamaydi; natija matni log uchun."""
+    from .admin_roles import is_superadmin
+    from .webapp_karvon import is_open
+
     try:
-        await bot.set_my_commands(COMMON, scope=BotCommandScopeDefault())
+        karvon = [KARVON] if await is_open() else []
+    except Exception as e:  # noqa: BLE001
+        log.warning("karvon holati o'qilmadi: %s", e)
+        karvon = []
+    try:
+        await bot.set_my_commands(COMMON + karvon, scope=BotCommandScopeDefault())
     except Exception as e:  # noqa: BLE001
         return f"umumiy ro'yxat xato: {e}"
     ok = 0
     for uid in sorted(admin_ids):
         try:
-            await bot.set_my_commands(ADMIN, scope=BotCommandScopeChat(chat_id=uid))
+            await bot.set_my_commands(ADMIN + (karvon or ([KARVON] if is_superadmin(uid) else [])), scope=BotCommandScopeChat(chat_id=uid))
             ok += 1
         except Exception as e:  # noqa: BLE001
             log.warning("admin %s buyruqlari o'rnatilmadi: %s", uid, e)
-    return f"umumiy={len(COMMON)}, admin chatlari={ok}/{len(admin_ids)}"
+    return f"umumiy={len(COMMON) + len(karvon)}, admin chatlari={ok}/{len(admin_ids)}"
