@@ -128,7 +128,7 @@ def _q_view(q, n, flags, trs, split_source, saralash) -> dict:
 
 
 async def _topic_state(s, tid: int) -> dict | None:
-    from .services import saralash
+    from .services import faktlar, saralash
     from .services.savol_import import split_source
 
     t = await s.get(Topic, tid)
@@ -143,6 +143,7 @@ async def _topic_state(s, tid: int) -> dict | None:
     pending.sort(key=lambda q: (q.review != "check", q.id))
     trs = await _tr_map(s, [q.id for q in pending])
     picks = await saralash.answer_picks(s, [q.id for q in pending])
+    sabab = await faktlar.sabablar(s, "q", [q.id for q in pending])
     # takrorni qidirish: mavzudagi faol savollar + shu ro'yxatda undan oldingi kutayotganlar
     active = [(f"#{q.id}-savol (bazada)", q.text or "", saralash.right_text(q)) for q in qs if q.review == "ok" and q.is_active]
     seen: list[tuple[str, str, str]] = []
@@ -152,11 +153,13 @@ async def _topic_state(s, tid: int) -> dict | None:
         seen.append((f"{n}-savol", q.text or "", saralash.right_text(q)))
         v = _q_view(q, n, flags, trs, split_source, saralash)
         v["stats"] = saralash.picks_line(picks.get(q.id), v["correct"])
+        v["sabab"] = sabab.get(q.id, "")
         out.append(v)
 
     oqs = (await s.scalars(select(OpenQuestion).where(OpenQuestion.topic_id == tid).order_by(OpenQuestion.id))).all()
     o_ok = [(f"#{o.id}-yozma savol (bazada)", o.stem or "") for o in oqs if (o.review or "ok") == "ok"]
     o_seen: list[tuple[str, str]] = []
+    o_sabab = await faktlar.sabablar(s, "o", [o.id for o in oqs if o.review in saralash.PENDING])
     for o in oqs:
         if o.review not in saralash.PENDING:
             continue
@@ -165,7 +168,7 @@ async def _topic_state(s, tid: int) -> dict | None:
         flags = saralash.audit_open(v, o_ok + o_seen)
         o_seen.append((f"{n}-savol", o.stem or ""))
         out.append({"kind": "o", "id": o.id, "n": n, **v, "img": bool(v["img"]), "review": o.review,
-                    "mode": "open", "tr": {}, "level": saralash.level(flags), "flags": [r for _, r in flags]})
+                    "sabab": o_sabab.get(o.id, ""), "mode": "open", "tr": {}, "level": saralash.level(flags), "flags": [r for _, r in flags]})
     return {"id": t.id, "name": t.name, "subject": sub.name if sub else "", "active": len(active), "questions": out}
 
 
@@ -226,7 +229,7 @@ async def _act_closed(s, q, act, ed, _err):
 
 async def api_sr_act(request):
     """Bitta savol: kind = q | o; action = ok | later | delete. ok/later bilan tahrirlangan maydonlar (edit) ham kelishi mumkin."""
-    from .services import saralash
+    from .services import faktlar, saralash
 
     _err, _json = _helpers()
     await _admin(request)
@@ -246,9 +249,11 @@ async def api_sr_act(request):
             return _err("Bu savol allaqachon ko'rilgan yoki topilmadi.", 404)
         tid = q.topic_id
         ed = body.get("edit")
-        if act == "delete" and kind == "q" and q.review == "check":
-            # o'quvchilar javob bergan savol: tarixi (xatolar, statistika) buzilmasin — yashirin o'chiriladi
-            q.review, q.is_active = "del", False
+        if act == "delete" and q.review == "check":
+            # o'quvchilar ko'rgan savol: tarixi (xatolar, statistika) buzilmasin — yashirin o'chiriladi
+            q.review = "del"
+            if kind == "q":
+                q.is_active = False
         elif act == "delete":
             await s.delete(q)
         elif kind == "o":
@@ -263,6 +268,8 @@ async def api_sr_act(request):
             bad, note = await _act_closed(s, q, act, ed, _err)
             if bad is not None:
                 return bad
+        if act == "ok":
+            await faktlar.sabab_ochir(s, "q" if kind != "o" else "o", qid)
         await s.commit()
         st = await _topic_state(s, tid)
     return web.json_response({**(st or {}), "note": note})

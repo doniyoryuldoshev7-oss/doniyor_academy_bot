@@ -11,6 +11,7 @@ YOPIQ savol:
     Javob: B
     Izoh: ixtiyoriy tushuntirish (nega bu javob to'g'ri)
     Manba: ixtiyoriy (masalan: 8-sinf O'zbekiston tarixi, 52-bet)
+    Fakt: ixtiyoriy, savol qaysi tasdiqlangan faktdan tuzilgan (masalan: 7-ozb/1/5, 12 — services/faktlar.py)
 
 OCHIQ savol (``=>`` belgisi bor, savollar ``---`` bilan ajratiladi):
     Savol matni
@@ -29,6 +30,8 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .faktlar import bogla, fakt_ref
 
 log = logging.getLogger(__name__)
 
@@ -320,6 +323,7 @@ def _finish(q, idx, out, errors):
         "accept": split_accept(" | ".join(q.get("acc") or [])),
         "line": q["line"],
         "image": q.get("img"),
+        "fakt": q.get("fakt") or [],
     })
 
 
@@ -379,6 +383,12 @@ def parse_closed(lines, base_line=1, notes=None):
             if m:
                 cur["src"] = [m.group(1)]
                 cur["mode"] = "src"
+                cur["blank"] = False
+                continue
+            refs = fakt_ref(s)
+            if refs:
+                cur["fakt"] = cur.get("fakt", []) + refs
+                cur["mode"] = "after"
                 cur["blank"] = False
                 continue
             m = ACC_RE.match(s)
@@ -670,7 +680,11 @@ def parse_text(text: str, auto_book: bool = False, subject: str | None = None) -
         if any("=>" in t for _, t in lines):
             img = None
             keep = []
+            refs = []
             for _, tl in lines:
+                if fakt_ref(tl):
+                    refs += fakt_ref(tl)
+                    continue
                 im = IMG_RE.match(tl.strip())
                 if im and img is None:
                     img = im.group(1)
@@ -680,6 +694,7 @@ def parse_text(text: str, auto_book: bool = False, subject: str | None = None) -
             for q in qs:
                 q["line"] = start
                 q["image"] = img
+                q["fakt"] = refs
                 q["subject"], q["topic"] = bctx["subject"], bctx["topic"]
                 res.open.append(q)
             for e in errs:
@@ -1299,7 +1314,7 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
 
     try:
         for start in range(0, total, max(1, chunk)):
-            added_c, added_o, new_tr, dup_tr = [], [], [], []
+            added_c, added_o, new_tr, dup_tr, fakt_row = [], [], [], [], []
             for kind, q in items[start:start + chunk]:
                 tid = mapping[id(q)]
                 await _have(tid)
@@ -1339,7 +1354,11 @@ async def save_parsed(session, default_topic_id, res: Parsed, uid: int, may_crea
                 if tid in inbox:
                     in_inbox += 1
                 session.add(row)
+                if q.get("fakt"):
+                    fakt_row.append(("q" if kind == "c" else "o", row, q["fakt"]))
             await session.flush()
+            if fakt_row:
+                await bogla(session, [(tur, row.id, refs) for tur, row, refs in fakt_row])
             for row, trs in new_tr:
                 for lang, d in trs.items():
                     await qtrans.upsert(session, row.id, lang, d["text"], d["options"], d.get("explanation"))
