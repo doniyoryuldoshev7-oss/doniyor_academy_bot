@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import String, Boolean, ForeignKey, DateTime, Integer, Text, BigInteger, LargeBinary, UniqueConstraint
+from sqlalchemy import String, Boolean, Float, ForeignKey, DateTime, Integer, Text, BigInteger, LargeBinary, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
 
@@ -584,3 +584,48 @@ class QuizChannelSent(Base):
     chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     question_id: Mapped[int] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), primary_key=True)
     sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class FaktMavzu(Base):
+    """«📖 Faktlar»: darslik mavzusi (savol tuzishdan oldin faktlari ajratilgan). `savollar` bankidagi Topic ga bog'liq emas."""
+    __tablename__ = "fakt_mavzular"
+    __table_args__ = (UniqueConstraint("kitob", "mavzu"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kitob: Mapped[str] = mapped_column(String(30))        # «7-ozb»
+    kitob_nom: Mapped[str] = mapped_column(String(255))
+    mavzu: Mapped[int] = mapped_column(Integer)
+    nom: Mapped[str] = mapped_column(String(255))
+
+
+class Fakt(Base):
+    """Bitta fakt. baho: "" — ko'rilmagan, q — qolsin, t — tuzatilsin, o — olib tashlansin."""
+    __tablename__ = "faktlar"
+    __table_args__ = (UniqueConstraint("mavzu_id", "kod"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mavzu_id: Mapped[int] = mapped_column(ForeignKey("fakt_mavzular.id", ondelete="CASCADE"), index=True)
+    kod: Mapped[str] = mapped_column(String(20))           # to'plamdagi raqami; admin qo'shgani — «a1», «a2» …
+    tartib: Mapped[float] = mapped_column(Float)           # darslikdagi tartib (qo'shilgan fakt ikki fakt orasiga tushadi)
+    bet: Mapped[str] = mapped_column(String(20), default="")
+    daraja: Mapped[str] = mapped_column(String(1), default="A")  # A — asosiy, Q — qo'shimcha, S — shubhali
+    matn: Mapped[str] = mapped_column(Text)                # to'plamdagi matn
+    tuzatma: Mapped[str] = mapped_column(Text, default="")  # admin tuzatgan matn (bo'sh — tuzatilmagan)
+    izoh: Mapped[str] = mapped_column(Text, default="")    # admin izohi (nima noto'g'ri)
+    darslik: Mapped[str] = mapped_column(Text, default="")
+    eslatma: Mapped[str] = mapped_column(Text, default="")
+    joy: Mapped[str] = mapped_column(Text, default="{}")       # {"6": [[x, y, eni, bo'yi], …]} — bet ulushida
+    imtihon: Mapped[str] = mapped_column(Text, default="[]")   # [{"q": savol, "s": sana}]
+    baho: Mapped[str] = mapped_column(String(1), default="")
+    ozi: Mapped[bool] = mapped_column(Boolean, default=False)  # admin o'zi qo'shgan
+    baho_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class FaktSavol(Base):
+    """Fakt → undan tuzilgan savol (fayldagi «Fakt: 7-ozb/1/5, 12» qatoridan)."""
+    __tablename__ = "fakt_savollar"
+
+    fakt_id: Mapped[int] = mapped_column(ForeignKey("faktlar.id", ondelete="CASCADE"), primary_key=True)
+    tur: Mapped[str] = mapped_column(String(1), primary_key=True)  # q — A–D savol, o — yozma savol
+    savol_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, index=True)
+    sabab: Mapped[str] = mapped_column(Text, default="")  # fakt o'zgargani uchun saralashga qaytgan bo'lsa — nima o'zgargani

@@ -116,10 +116,11 @@
         if (d.on) confirmSheet("Saralashni o'chirasizmi?", "Shundan keyin yuklangan savollar tekshiruvsiz darhol o'quvchilarga chiqadi. Hozir kutayotganlari shu yerda qoladi.", "Ha, o'chirish", go);
         else go();
       })));
+    if (OQ.faktlar) nodes.push(row("📖 Faktlar", "Savol tuzishdan oldin darslik faktlarini kitob beti yonida ko'rib chiqish", () => OQ.faktlar(() => home(back))));
     nodes.push(row("🔁 Qayta ko'rish", "Saralashdan o'tgan savollarni yana birma-bir ko'rib, yoqmaganini olib tashlash", () => qkHome(() => home(back))));
     if (d.tr_total) nodes.push(row(`🌐 Tarjimalar (${d.tr_total})`, "Eskirgan yoki AI taklif qilgan ru/en tarjimalar", () => trScreen(() => home(back), [])));
     if (!d.total) nodes.push(good("Saralashni kutayotgan savol yo'q."));
-    for (const s of d.subjects) nodes.push(row(s.name, `${s.pending} ta savol kutmoqda` + (s.check ? ` · ⚠️ ${s.check} tasi o'quvchilar javobiga ko'ra qaytgan` : ""), () => subject(s, () => home(back))));
+    for (const s of d.subjects) nodes.push(row(s.name, `${s.pending} ta savol kutmoqda` + (s.check ? ` · ⚠️ ${s.check} tasi qayta tekshiruvga qaytgan` : ""), () => subject(s, () => home(back))));
     S("🔎 Saralash", d.total ? `Kutayotgan savollar: ${d.total} ta` : null, back, ...nodes);
   }
 
@@ -341,6 +342,7 @@
       q.flags.length ? el("div", { class: "hint pre", style: "margin-top:6px" }, q.flags.map((f) => "• " + f).join("\n"))
         : el("div", { class: "hint", style: "margin-top:6px" }, "Avto-tekshiruv muammo topmadi.")));
     if (q.review === "check") side.push(el("div", { class: "card hint pre" },
+      q.sabab ? "🔗 Bu savol tuzilgan fakt o'zgardi, shuning uchun savol tekshiruvga qaytdi. Siz tasdiqlaguningizcha u testlarda chiqmaydi.\n\n" + q.sabab + (q.stats ? "\n\n" + q.stats : "") :
       "⚠️ Bu savol o'quvchilar javobiga ko'ra qaytarildi: ko'pchilik bitta xato variantni tanlayapti. To'g'ri javob (kalit) to'g'ri belgilanganini tekshiring. Siz tasdiqlaguningizcha savol testlarda chiqmaydi." +
       (q.stats ? "\n\n" + q.stats : "")));
     else if (q.stats) side.push(el("div", { class: "hint" }, q.stats));
@@ -520,4 +522,6 @@
   }
 
   OQ.saralash = home;
+  /* faktlar.js shu qismlardan foydalanadi (keng rejim va klaviatura umumiy) */
+  OQ.srKit = { S, btn, row, taField, post, ok, autoH, keyHint, setKeys: (k) => { KEYS = k; } };
 })();
