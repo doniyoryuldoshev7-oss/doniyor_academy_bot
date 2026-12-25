@@ -37,6 +37,11 @@
       body.sr-wide .tabs { display:none !important; }
       body.sr-wide #app { padding-bottom:calc(28px + env(safe-area-inset-bottom)); }
       .sr-keys { display:none; }
+      .sr-optrow { padding:6px 10px 6px 12px; }
+      .sr-optrow em { cursor:pointer; }
+      .sr-optin { flex:1; min-width:0; background:transparent; border:0; outline:0; color:inherit; font:inherit; padding:8px 4px; }
+      .sr-optrow:focus-within { border-color:var(--b); }
+      textarea.sr-edit { font-size:17px !important; }
       @media (min-width: 900px) {
         body.sr-wide #app { max-width:1380px; padding-left:28px; padding-right:28px; }
         body.sr-wide #app h1 { font-size:27px; }
@@ -45,6 +50,7 @@
         body.sr-wide #app .opt { min-height:62px; padding:12px 16px; }
         body.sr-wide #app .opt em { width:36px; height:36px; font-size:16px; }
         body.sr-wide #app textarea.imp, body.sr-wide #app input.ans { font-size:18px !important; }
+        body.sr-wide #app textarea.sr-edit { font-size:20px !important; line-height:1.45; }
         body.sr-wide .sr-grid { display:grid; grid-template-columns:minmax(0, 1.75fr) minmax(320px, 1fr); gap:24px; align-items:start; }
         body.sr-wide .sr-side { position:sticky; top:12px; }
         body.sr-wide .sr-side .btn { font-size:17.5px; min-height:54px; }
@@ -57,9 +63,11 @@
   document.addEventListener("keydown", (e) => {
     if (!KEYS || !document.body.classList.contains("sr-wide") || busy || document.querySelector(".modal")) return;
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && KEYS["ctrl+Enter"]) { e.preventDefault(); return KEYS["ctrl+Enter"](); }
-    if (e.key === "Escape" && KEYS.Escape) { e.preventDefault(); return KEYS.Escape(); }
     const t = e.target;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+    if (e.key === "Escape" && typing) { e.preventDefault(); return t.blur(); }
+    if (e.key === "Escape" && KEYS.Escape) { e.preventDefault(); return KEYS.Escape(); }
+    if (typing) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const fn = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
     if (fn) { e.preventDefault(); fn(); }
@@ -198,6 +206,58 @@
       btn("alt", "Bekor qilish", back2));
   }
 
+  /* ---------- joyida tahrirlash: savol ekranda darrov tahrirlanadigan bo'lib chiqadi ----------
+     A–D savol (matnli yoki faqat rasmli). Yozma javobli savol eski «✏️ Tahrirlash» oynasida qoladi.
+     Yozayotganda Enter/E/→/Delete hech narsa qilmaydi; Ctrl+Enter — saqlab tasdiqlash, Esc — maydondan chiqish. */
+  const canInline = (q) => q.kind === "q" && (q.mode === "closed" || q.mode === "image") &&
+    ((q.img && !q.text) || "abcd".split("").every((l) => (q[l] || "").trim()));
+  const autoH = (t) => { const f = () => { t.style.height = "auto"; t.style.height = Math.max(54, t.scrollHeight + 2) + "px"; }; t.addEventListener("input", f); setTimeout(f, 0); return t; };
+  function inlineEditor(q) {
+    const imageOnly = q.img && !q.text;
+    let correct = q.correct;
+    const nodes = [];
+    const opt = {};
+    const marks = {};
+    const paint = () => { for (const L of "ABCD") if (marks[L]) marks[L].parentNode.classList.toggle("right", correct === L); };
+    const expl = autoH(taField(q.explanation, "💡 Izoh (ixtiyoriy)", 54));
+    const src = inField(q.source, "📚 Manba (ixtiyoriy): sinf, darslik, yil, bet");
+    let text = null;
+    if (imageOnly) {
+      nodes.push(OQ.u.qimage(q.id), el("div", { class: "hint" }, "Savol va variantlar rasmda. To'g'ri javobni bosing:"));
+      const chips = el("div", { class: "row", style: "margin:8px 0" });
+      const draw = () => chips.replaceChildren(...["A", "B", "C", "D"].map((L) =>
+        el("button", { class: "btn small grow" + (correct === L ? "" : " alt"), onclick: () => { correct = L; draw(); } }, L)));
+      draw();
+      nodes.push(chips);
+    } else {
+      text = autoH(taField(q.text, "Savol matni", 60));
+      text.classList.add("sr-edit");
+      if (q.img) nodes.push(OQ.u.qimage(q.id));
+      nodes.push(text);
+      for (const l of "abcd") {
+        const L = l.toUpperCase();
+        opt[l] = el("input", { class: "sr-optin", type: "text", maxlength: "500", value: q[l] || "", autocomplete: "off", placeholder: `${L} variant` });
+        opt[l].value = q[l] || "";
+        marks[L] = el("em", { title: "To'g'ri javob qilish", onclick: () => { correct = L; paint(); } }, L);
+        nodes.push(el("div", { class: "opt static sr-optrow" + (correct === L ? " right" : "") }, marks[L], opt[l]));
+      }
+      nodes.push(el("div", { class: "hint", style: "margin:-2px 0 6px" }, "To'g'ri javobni o'zgartirish uchun harfni (A, B, C, D) bosing."));
+    }
+    nodes.push(expl, src);
+    const collect = () => {
+      const b = { correct, explanation: expl.value.trim(), source: src.value.trim() };
+      if (text) { b.text = text.value; for (const l of "abcd") b[l] = opt[l].value; }
+      return b;
+    };
+    const norm = (v) => String(v || "").replace(/\s+/g, " ").trim();
+    const dirty = () => {
+      const c = collect();
+      if (c.correct !== q.correct || norm(c.explanation) !== norm(q.explanation) || norm(c.source) !== norm(q.source)) return true;
+      return !!text && (norm(c.text) !== norm(q.text) || "abcd".split("").some((l) => norm(c[l]) !== norm(q[l])));
+    };
+    return { nodes, collect, dirty, focus: () => (text || expl).focus() };
+  }
+
   /* ---------- 🌐 Tarjimalar bo'limi ---------- */
   async function trScreen(back, skip, cur) {
     if (!cur) {
@@ -281,22 +341,26 @@
       (q.stats ? "\n\n" + q.stats : "")));
     else if (q.stats) side.push(el("div", { class: "hint" }, q.stats));
     const main = [];
-    qBody(q, main);
+    const ed = canInline(q) ? inlineEditor(q) : null;
+    if (ed) main.push(...ed.nodes); else qBody(q, main);
     main.push(trBlock(q, () => here(null)));
 
     const body = (action, edit) => ({ kind: q.kind, id: q.id, action, edit });
-    const doOk = () => act("/api/sr/act", body("ok"), "✅ Tasdiqlandi");
-    const doEdit = () => editForm(q, tid, back, d, laterMode);
-    const doLater = laterMode ? null : () => act("/api/sr/act", body("later"));
+    const edits = () => (ed && ed.dirty() ? ed.collect() : undefined);
+    const doOk = () => { const e = edits(); return act("/api/sr/act", body("ok", e), e ? "✅ Saqlandi va tasdiqlandi" : "✅ Tasdiqlandi"); };
+    const doEdit = ed ? ed.focus : () => editForm(q, tid, back, d, laterMode);
+    const doLater = laterMode ? null : () => act("/api/sr/act", body("later", edits()));
     const doDel = () => confirmSheet("Savolni o'chirasizmi?", q.review === "check" ? "Savol testlardan olib tashlanadi. O'quvchilarning eski natijalari saqlanib qoladi." : "Savol butunlay o'chiriladi (o'quvchilar uni hali ko'rmagan).",
       "Ha, o'chirish", () => act("/api/sr/act", body("delete"), "🗑 O'chirildi"));
     side.push(el("div", { class: "row", style: "margin-top:8px" },
-      btn("grow", "✅ Tasdiqlash", doOk), btn("alt grow", "✏️ Tahrirlash", doEdit)));
+      btn("grow", "✅ Tasdiqlash", doOk), ed ? null : btn("alt grow", "✏️ Tahrirlash", doEdit)));
     side.push(el("div", { class: "row" },
       doLater ? btn("alt grow", "⏭ Keyinroq", doLater) : null, btn("alt grow", "🗑 O'chirish", doDel)));
-    side.push(keyHint("Enter — tasdiqlash · E — tahrirlash" + (doLater ? " · → — keyinroq" : "") + " · Delete — o'chirish"));
+    if (ed) side.push(el("div", { class: "hint", style: "margin-top:6px" }, "✏️ Savolni shu yerning o'zida tuzating — «Tasdiqlash» o'zgarishlarni ham saqlaydi."));
+    side.push(keyHint("Enter — tasdiqlash · E — " + (ed ? "matnga o'tish" : "tahrirlash") + (doLater ? " · → — keyinroq" : "") + " · Delete — o'chirish" +
+      (ed ? " · Yozayotganda: Ctrl+Enter — saqlab tasdiqlash, Esc — maydondan chiqish" : "")));
     S("🔎 Saralash", sub, laterMode ? () => here(d, false) : back, ...split(nodes, main, side));
-    KEYS = { Enter: doOk, e: doEdit, "у": doEdit, Delete: doDel };
+    KEYS = { Enter: doOk, "ctrl+Enter": doOk, e: doEdit, "у": doEdit, Delete: doDel };
     if (doLater) KEYS.ArrowRight = doLater;
   }
 
@@ -421,24 +485,33 @@
         : el("div", { class: "hint", style: "margin-top:6px" }, "Avto-tekshiruv muammo topmadi.")));
     if (q.stats) side.push(el("div", { class: "hint" }, q.stats));
     const main = [];
-    qBody(q, main);
+    const ed = canInline(q) ? inlineEditor(q) : null;
+    if (ed) main.push(...ed.nodes); else qBody(q, main);
     const base = { kind: q.kind, id: q.id };
-    const doKeep = () => act({ ...base, action: "keep" }, "✅ Qoldirildi");
-    const doEdit = () => editForm(q, tid, back, d, false, {
+    const doKeep = () => {
+      const e = ed && ed.dirty() ? ed.collect() : undefined;
+      return act({ ...base, action: "keep", edit: e }, e ? "✅ Saqlandi" : "✅ Qoldirildi");
+    };
+    const doEdit = ed ? ed.focus : () => editForm(q, tid, back, d, false, {
       back: () => qkTopic(tid, back, d, skip, undo),
       save: (edit) => act({ ...base, action: "keep", edit }, "✅ Saqlandi"),
     });
-    const doSkip = () => qkTopic(tid, back, null, skip.concat([`${q.kind}:${q.id}`]));
+    const go = () => qkTopic(tid, back, null, skip.concat([`${q.kind}:${q.id}`]));
+    const doSkip = () => (ed && ed.dirty()
+      ? confirmSheet("O'zgarishlar saqlanmaydi", "Savolga kiritgan tuzatishlaringiz saqlanmagan. Baribir o'tkazib yuborasizmi?", "Ha, o'tkazish", go)
+      : go());
     const doDel = () => confirmSheet("Savolni olib tashlaysizmi?",
       "Savol testlardan yo'qoladi. O'quvchilarning eski natijalari saqlanadi. Adashsangiz, keyingi ekranda «↩️ qaytarish» bor.",
       "Ha, olib tashlash", () => act({ ...base, action: "delete" }, "🗑 Olib tashlandi", { kind: q.kind, id: q.id }));
     side.push(el("div", { class: "row", style: "margin-top:8px" },
-      btn("grow", "✅ Qoldirish", doKeep), btn("alt grow", "✏️ Tahrirlash", doEdit)));
+      btn("grow", "✅ Qoldirish", doKeep), ed ? null : btn("alt grow", "✏️ Tahrirlash", doEdit)));
     side.push(el("div", { class: "row" },
       btn("alt grow", "⏭ O'tkazish", doSkip), btn("alt grow", "🗑 Olib tashlash", doDel)));
-    side.push(keyHint("Enter — qoldirish · E — tahrirlash · → — o'tkazish · Delete — olib tashlash" + (undo ? " · Z — qaytarish" : "")));
+    if (ed) side.push(el("div", { class: "hint", style: "margin-top:6px" }, "✏️ Savolni shu yerning o'zida tuzating — «Qoldirish» o'zgarishlarni ham saqlaydi."));
+    side.push(keyHint("Enter — qoldirish · E — " + (ed ? "matnga o'tish" : "tahrirlash") + " · → — o'tkazish · Delete — olib tashlash" + (undo ? " · Z — qaytarish" : "") +
+      (ed ? " · Yozayotganda: Ctrl+Enter — saqlash, Esc — maydondan chiqish" : "")));
     S("🔁 Qayta ko'rish", sub, back, ...split(nodes, main, side));
-    KEYS = { Enter: doKeep, e: doEdit, "у": doEdit, ArrowRight: doSkip, Delete: doDel };
+    KEYS = { Enter: doKeep, "ctrl+Enter": doKeep, e: doEdit, "у": doEdit, ArrowRight: doSkip, Delete: doDel };
     if (undo) { KEYS.z = () => act({ kind: undo.kind, id: undo.id, action: "restore" }, "↩️ Savol qaytarildi"); KEYS["я"] = KEYS.z; }
   }
 
