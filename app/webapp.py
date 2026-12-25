@@ -113,6 +113,12 @@ async def auth_middleware(request: web.Request, handler):
 
     init_data = request.headers.get("X-Init-Data", "")
     tg = verify_init_data(init_data, settings.bot_token)
+    if tg is None and request.headers.get("X-Sr-Token"):
+        # kompyuter brauzerida Saralash: 12 soatlik shaxsiy havola (faqat /api/sr/ va savol rasmlari)
+        from .webapp_saralash import SR_PATHS, verify_sr_token
+
+        if request.path.startswith(SR_PATHS):
+            tg = verify_sr_token(request.headers.get("X-Sr-Token", ""), settings.bot_token)
 
     if tg is None:
         return _err("Kirish tasdiqlanmadi. Ilovani bot ichidagi tugma orqali oching.", 401)

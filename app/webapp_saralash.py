@@ -18,6 +18,42 @@ from .tartib import skey, tkey
 
 TR_WAIT = ("stale", "ai")
 
+# ---------------------------------------------------------------
+#  💻 Kompyuter brauzerida ochish: Telegram'siz kirish uchun 12 soatlik imzolangan havola.
+#  Faqat Saralash API (/api/sr/) va savol rasmlari ochiladi; har so'rovda adminlik yana tekshiriladi.
+# ---------------------------------------------------------------
+SR_PATHS = ("/api/sr/", "/api/s/qimg/")
+SR_HOURS = 12
+
+
+def _sr_sig(body: str, token: str) -> str:
+    import hashlib
+    import hmac
+
+    key = hmac.new(b"SaralashLink", token.encode(), hashlib.sha256).digest()
+    return hmac.new(key, body.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def make_sr_token(tg_id: int, token: str, now: float | None = None) -> str:
+    import time
+
+    body = f"{int(tg_id)}.{int((now or time.time()) + SR_HOURS * 3600)}"
+    return f"{body}.{_sr_sig(body, token)}"
+
+
+def verify_sr_token(value: str, token: str, now: float | None = None) -> dict | None:
+    import hmac
+    import time
+
+    try:
+        tg_id, exp, sig = (value or "").split(".")
+        body = f"{int(tg_id)}.{int(exp)}"
+    except ValueError:
+        return None
+    if not token or not hmac.compare_digest(sig, _sr_sig(body, token)) or int(exp) < (now or time.time()):
+        return None
+    return {"id": int(tg_id)}
+
 
 def _visible():
     """Faol yoki saralashda kutayotgan savol (o'chirilganlarining tarjimasi ko'rsatilmaydi)."""
@@ -622,8 +658,23 @@ async def api_sr_qk_reset(request):
     return web.json_response(st) if st else _err("Mavzu topilmadi.", 404)
 
 
+async def api_sr_link(request):
+    """Faqat Telegram ichidan (initData bilan) — brauzer uchun havola."""
+    from .config import settings
+    from .web_crop import public_base_url
+
+    _err, _ = _helpers()
+    await _admin(request)
+    if not request.headers.get("X-Init-Data"):
+        return _err("Havolani Telegram ichidagi veb-ilovadan oling.", 403)
+    base = (public_base_url() or f"https://{request.host}").rstrip("/")
+    return web.json_response({"url": f"{base}/app?sr={make_sr_token(request['tg_id'], settings.bot_token)}",
+                              "hours": SR_HOURS})
+
+
 def setup(app: web.Application) -> None:
     r = app.router
+    r.add_post("/api/sr/link", api_sr_link)
     r.add_get("/api/sr/qk/home", api_sr_qk_home)
     r.add_get("/api/sr/qk/topic/{id:\\d+}", api_sr_qk_topic)
     r.add_post("/api/sr/qk/act", api_sr_qk_act)
