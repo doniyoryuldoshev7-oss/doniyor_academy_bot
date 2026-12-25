@@ -1,6 +1,7 @@
 """«Karvon testi»: brauzerda ochiladigan alohida test sahifasi (<manzil>/test) — kompyuter va telefon uchun.
 
-Savollar bazadagi A–D savollar; imtihon shaklida yozilganlari (moslashtirish, ketma-ketlik, hukmlar)
+Mavzu ichida ikkita bo'lim bor: «Interaktiv» — maxsus tuzilgan savollar (services/karvon_savol.py), natijasi
+karvon_results va karvon_javob jadvallarida; «Test» — bazadagi A–D savollar; imtihon shaklida yozilganlari (moslashtirish, ketma-ketlik, hukmlar)
 services/savol_shakl.py orqali interaktiv ko'rinadi. To'g'ri javob, yordamlar va ball faqat serverda:
 mijozga javob berilgandan keyingina yuboriladi, imtihon rejimida esa test tugagach.
 
@@ -29,8 +30,9 @@ from sqlalchemy import func, select, text, update
 
 from . import qtrans as _qt
 from .db import SessionLocal, engine
-from .models import AnswerLog, Question, TestAttempt, Topic, User
+from .models import AnswerLog, Question, Subject, TestAttempt, Topic, User
 from .numfmt import pct_1
+from .services import karvon_savol as ks
 from .services import savol_shakl as shakl
 
 log = logging.getLogger(__name__)
@@ -214,6 +216,11 @@ async def _ensure() -> None:
             "topic_id INTEGER NOT NULL, mode VARCHAR(10) NOT NULL, total INTEGER NOT NULL, correct INTEGER NOT NULL, "
             "points INTEGER NOT NULL, helped INTEGER NOT NULL, sure_ok INTEGER NOT NULL, sure_bad INTEGER NOT NULL, "
             "secs INTEGER NOT NULL, created_at TIMESTAMP NOT NULL)"))
+        # interaktiv savollarga javoblar (savol_id — assets/karvon dagi doimiy raqam)
+        await conn.execute(text(
+            f"CREATE TABLE IF NOT EXISTS karvon_javob (id {pk}, result_id INTEGER NOT NULL, user_id INTEGER NOT NULL, "
+            "savol_id INTEGER NOT NULL, ok BOOLEAN NOT NULL, first_ok BOOLEAN NOT NULL, created_at TIMESTAMP NOT NULL)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_karvon_javob_user ON karvon_javob (user_id, savol_id)"))
     _ready = True
 
 
@@ -287,6 +294,8 @@ def build(q, tr=None) -> dict:
 
 def clean_answer(it: dict, value):
     """Mijoz javobini tekshirib, bir xil shaklga keltiradi; noto'g'ri bo'lsa None."""
+    if "s" in it:
+        return ks.clean(it, value)
     k = it["v"]["k"]
     if k == "one":
         v = str(value or "").strip().upper()
@@ -303,11 +312,15 @@ def clean_answer(it: dict, value):
 
 
 def letter(it: dict, v) -> str:
+    if "s" in it:
+        return "?"
     return v if it["v"]["k"] == "one" else shakl.letter_of({"map": it["m"]}, v)
 
 
 def half_of(it: dict, rnd=random) -> dict | None:
     """50/50: savol turiga qarab nimani yengillashtirish. Foydasi bo'lmasa None."""
+    if "s" in it:
+        return ks.half(it, rnd)
     k, c = it["v"]["k"], it["c"]
     if k == "one":
         return {"cut": sorted(rnd.sample([x for x in "ABCD" if x != c], 2))}
@@ -316,6 +329,10 @@ def half_of(it: dict, rnd=random) -> dict | None:
         wrong = [i for i in range(n) if i not in c]
         return {"cut": sorted(rnd.sample(wrong, (len(wrong) + 1) // 2))} if wrong else None
     return {"lock": c[: n // 2]} if n >= 3 else None
+
+
+def judge(it: dict, v) -> tuple[bool, list | None]:
+    return ks.judge(it, v) if "s" in it else (v == it["c"], None)
 
 
 def points(ok: bool, used: int, sure: bool) -> int:
@@ -345,7 +362,8 @@ def _public(sid: str, st: dict) -> dict:
     a = {}
     for qid, r in st["a"].items():
         a[qid] = {"v": r["v"]} if exam else {k: r[k] for k in ("v", "ok", "pt")}
-    return {"sid": sid, "mode": st["mode"], "topic": st["topic"], "retry": bool(st.get("retry")),
+    suhbat = {k: ks.suhbat_holati(it, d) for k, d in (st.get("d") or {}).items() if k not in st["a"] and (it := _find(st, int(k)))}
+    return {"sid": sid, "mode": st["mode"], "topic": st["topic"], "retry": bool(st.get("retry")), "bolim": st.get("bolim", "test"), "d": suhbat,
             "questions": [{**x["v"], "clue": x["cl"], "half": half_of(x) is not None} for x in st["q"]],
             "a": a, "h": {} if exam else {k: {x: y for x, y in v.items() if x != "first"} for k, v in st["h"].items()},
             "left": st["left"], "pts": None if exam else st["pts"],
@@ -381,9 +399,44 @@ async def api_kv_topic(request):
     async with SessionLocal() as s:
         topic = await s.get(Topic, tid)
         n = int(await s.scalar(select(func.count(Question.id)).where(Question.topic_id == tid, *_closed())) or 0)
-    if topic is None or not n:
+        sub = await s.get(Subject, topic.subject_id) if topic else None
+    inter = len(ks.mavzu_savollari(sub.name, topic.name)) if sub else 0
+    if topic is None or not (n or inter):
         return _err("Bu mavzuda hozircha test yo'q.", 404)
-    return web.json_response({"id": tid, "name": topic.name, "count": n})
+    return web.json_response({"id": tid, "name": topic.name, "count": n, "inter": inter})
+
+
+async def api_kv_topics(request):
+    """Fan mavzulari: oddiy ro'yxatning o'zi, har mavzuda interaktiv savollar soni bilan."""
+    from .webapp_oquvchi import api_s_topics
+
+    r = await api_s_topics(request)
+    if r.status != 200:
+        return r
+    d = json.loads(r.text)
+    for t in d["topics"]:
+        t["inter"] = len(ks.mavzu_savollari(d["subject"]["name"], t["name"]))
+    return web.json_response(d)
+
+
+async def _inter_items(user_id: int, tid: int, topic, size, retry) -> list[dict]:
+    """Avval ishlanmaganlari, keyin xato qilinganlari, oxirida topilganlari. retry — shu natijadagi xatolar."""
+    async with SessionLocal() as s:
+        sub = await s.get(Subject, topic.subject_id)
+    rows = ks.mavzu_savollari(sub.name, topic.name) if sub else []
+    await _ensure()
+    async with engine.connect() as conn:
+        old = (await conn.execute(text(
+            "SELECT savol_id, first_ok, result_id FROM karvon_javob WHERE user_id = :u ORDER BY id"), {"u": user_id})).fetchall()
+    if retry is not None:
+        bad = {r[0] for r in old if r[2] == retry and not r[1]}
+        rows = [q for q in rows if q["id"] in bad]
+    last = {r[0]: r[1] for r in old}
+    random.shuffle(rows)
+    rows.sort(key=lambda q: 0 if q["id"] not in last else 1 if not last[q["id"]] else 2)
+    rows = rows[: SIZES[-1] if retry is not None else size]
+    random.shuffle(rows)
+    return [ks.build(q) for q in rows]
 
 
 async def api_kv_state(request):
@@ -409,10 +462,18 @@ async def api_kv_start(request):
 
     body = await _json(request)
     mode = "imtihon" if body.get("mode") == "imtihon" else "mashq"
-    retry = body.get("retry")
+    retry, retry_i = body.get("retry"), body.get("retry_i")
     uid = request["user_id"]
+    if retry_i is not None:
+        await _ensure()
     async with SessionLocal() as s:
-        if retry is not None:
+        if retry_i is not None:
+            tid = await s.scalar(text("SELECT topic_id FROM karvon_results WHERE id = :i AND user_id = :u"),
+                                 {"i": retry_i, "u": uid}) if type(retry_i) is int else None
+            if tid is None:
+                return _err("Test topilmadi.", 404)
+            mode = "mashq"
+        elif retry is not None:
             att = await s.get(TestAttempt, retry) if type(retry) is int else None
             if att is None or att.user_id != uid:
                 return _err("Test topilmadi.", 404)
@@ -424,6 +485,12 @@ async def api_kv_start(request):
         return _err("Mavzu topilmadi.", 404)
     if not await can_take_topic(request["tg_id"], tid):
         return web.json_response({"error": "Bu fan uchun limit kerak. Limitni botdagi «📚 Fanlar» bo'limidan olasiz.", "limit": True}, status=402)
+    size = body.get("size") if body.get("size") in SIZES else SIZES[0]
+    if retry_i is not None or body.get("bolim") == "inter":
+        items = await _inter_items(uid, tid, topic, size, retry_i)
+        if not items:
+            return _err("Bu mavzuda hozircha interaktiv savol yo'q.")
+        return await _boshla(uid, topic, items, mode, "inter", retry_i is not None)
     async with SessionLocal() as s:
         cond = [Question.topic_id == tid, *_closed()]
         if retry is not None:
@@ -436,14 +503,17 @@ async def api_kv_start(request):
         trs = await _qt.load(s, [q.id for q in qs], lang)
     if not qs:
         return _err("Bu mavzuda hozircha test yo'q.")
-    size = body.get("size") if body.get("size") in SIZES else SIZES[0]
     random.shuffle(qs)
     qs.sort(key=lambda q: 0 if q.id not in seen else 1 if q.id in wrong else 2)
     built = [build(q, trs.get(q.id)) for q in qs[: SIZES[-1] * 3]]
     items = pick_mix(built, min(size, len(built)) if retry is None else min(SIZES[-1], len(built)))
+    return await _boshla(uid, topic, items, mode, "test", retry is not None)
+
+
+async def _boshla(uid: int, topic, items: list[dict], mode: str, bolim: str, retry: bool):
     now = time.time()
-    st = {"mode": mode, "topic": {"id": tid, "name": topic.name}, "q": items, "a": {}, "h": {}, "pts": 0,
-          "left": dict(HELPS) if mode == "mashq" else {k: 0 for k in HELPS}, "t0": now, "ts": now, "retry": retry is not None}
+    st = {"mode": mode, "bolim": bolim, "topic": {"id": topic.id, "name": topic.name}, "q": items, "a": {}, "h": {}, "pts": 0,
+          "left": dict(HELPS) if mode == "mashq" else {k: 0 for k in HELPS}, "t0": now, "ts": now, "retry": retry}
     if mode == "imtihon":
         st["end"] = now + EXAM_SEC * len(items)
     sid = await _save_new(uid, st)
@@ -457,7 +527,7 @@ async def api_kv_help(request):
         return _err("Yordam turi noto'g'ri.")
     clue = None
     async with SessionLocal() as s:
-        q = await s.get(Question, qid) if what == "clue" and type(qid) is int else None
+        q = await s.get(Question, qid) if what == "clue" and type(qid) is int and qid > 0 else None
         if q is not None:
             clue = shakl.clue(q.explanation, _opts(q).get((q.correct_option or "").strip().upper()))
     await _ensure()
@@ -466,19 +536,45 @@ async def api_kv_help(request):
         if st is None:
             return _err(GONE, 410)
         it = _find(st, qid)
-        if it is None or st["mode"] != "mashq" or str(qid) in st["a"]:
+        if it is None or st["mode"] != "mashq" or str(qid) in st["a"] or it["v"]["k"] == "suhbat":
             return _err("Bu savolda yordam olib bo'lmaydi.")
         h = st["h"].setdefault(str(qid), {})
         if what not in h:
             if st["left"][what] <= 0:
                 return _err("Bu yordam tugagan.")
-            val = {"half": lambda: half_of(it), "clue": lambda: clue if it["cl"] else None, "again": lambda: "on"}[what]()
+            val = {"half": lambda: half_of(it), "clue": lambda: (it["s"]["clue"] if "s" in it else clue) if it["cl"] else None, "again": lambda: "on"}[what]()
             if not val:
                 return _err("Bu savolda bu yordam yo'q.")
             h[what] = val
             st["left"][what] -= 1
             await _store(conn, request["user_id"], st)
     return web.json_response({"h": {k: v for k, v in h.items() if k != "first"}, "left": st["left"]})
+
+
+async def api_kv_step(request):
+    """Suhbat sahnasi: bitta javob. Berilgan javob o'zgarmaydi; qaytgan gap uning to'g'riligini bildiradi."""
+    body = await _json(request)
+    await _ensure()
+    async with engine.begin() as conn:
+        sid, st = await _load(conn, request["user_id"], body.get("sid") or "", lock=True)
+        if st is None:
+            return _err(GONE, 410)
+        it = _find(st, body.get("qid"))
+        if it is None or it["v"]["k"] != "suhbat":
+            return _err("Savol topilmadi.", 404)
+        if _late(st):
+            return web.json_response({"late": True})
+        key = str(it["v"]["id"])
+        d = st.setdefault("d", {}).setdefault(key, [])
+        step, v = body.get("step"), body.get("v")
+        if type(step) is not int or not 0 <= step <= len(d) or step >= it["v"]["n"]:
+            return _err("Suhbat boshqa oynada davom etgan. Sahifani yangilang.")
+        if step == len(d):
+            if type(v) is not int or not 0 <= v < len(it["s"]["steps"][step]["o"]):
+                return _err("Javob noto'g'ri.")
+            d.append(v)
+            await _store(conn, request["user_id"], st)
+    return web.json_response({"v": d[step], **ks.qadam(it, step, d[step])})
 
 
 async def _why(request_uid: int, qid: int) -> str:
@@ -503,10 +599,12 @@ async def api_kv_answer(request):
         key = str(it["v"]["id"])
         exam = st["mode"] == "imtihon"
         if key not in st["a"]:
-            v = clean_answer(it, body.get("v"))
+            # suhbatda javoblar qadam-baqadam yozilgan, oxirgi so'rovdagisi hisobga olinmaydi
+            v = clean_answer(it, (st.get("d") or {}).get(key) if it["v"]["k"] == "suhbat" else body.get("v"))
             if v is None:
                 return _err("Javob to'liq emas.")
-            ok, h, sure, now = v == it["c"], st["h"].get(key, {}), body.get("sure") is True, time.time()
+            ok, each = judge(it, v)
+            h, sure, now = st["h"].get(key, {}), body.get("sure") is True, time.time()
             if not ok and h.get("again") == "on":
                 h.update(again="used", first=letter(it, v))
                 await _store(conn, uid, st)
@@ -522,7 +620,35 @@ async def api_kv_answer(request):
     if exam:
         return web.json_response({"saved": True})
     return web.json_response({"ok": r["ok"], "v": r["v"], "c": it["c"], "pt": r["pt"], "pts": st["pts"],
-                              "e": await _why(uid, it["v"]["id"])})
+                              "each": judge(it, r["v"])[1], "e": it["s"]["e"] if "s" in it else await _why(uid, it["v"]["id"])})
+
+
+async def _finish_inter(conn, uid: int, st: dict) -> dict:
+    """Interaktiv bo'lim natijasi faqat Karvon jadvallariga yoziladi: bankdagi testlar statistikasi va reytingga aralashmaydi."""
+    from .webapp_oquvchi import grade_of
+
+    out, now = [], datetime.utcnow()
+    for x in st["q"]:
+        key = str(x["v"]["id"])
+        r = st["a"].get(key)
+        first = st["h"].get(key, {}).get("first")
+        out.append({"id": x["v"]["id"], "ok": bool(r and r["ok"]), "clean": bool(r and r["ok"] and not first), "v": r["v"] if r else None,
+                    "c": x["c"], "sure": bool(r and r["sure"]), "used": r["used"] if r else 0, "s": r["s"] if r else 0, "e": x["s"]["e"]})
+    total, correct, ans = len(out), sum(x["clean"] for x in out), list(st["a"].values())
+    mode = "i_xato" if st.get("retry") else "i_" + st["mode"]
+    rid = await conn.scalar(text(
+        "INSERT INTO karvon_results (user_id, attempt_id, topic_id, mode, total, correct, points, helped, sure_ok, sure_bad, secs, created_at) "
+        "VALUES (:u, NULL, :t, :m, :n, :c, :p, :h, :so, :sb, :s, :now) RETURNING id"),
+        {"u": uid, "t": st["topic"]["id"], "m": mode, "n": total, "c": correct, "p": st["pts"],
+         "h": sum(1 for r in ans if r["used"]), "so": sum(1 for r in ans if r["ok"] and r["sure"]),
+         "sb": sum(1 for r in ans if not r["ok"] and r["sure"]), "s": min(86400, int(time.time() - st["t0"])), "now": now})
+    await conn.execute(text(
+        "INSERT INTO karvon_javob (result_id, user_id, savol_id, ok, first_ok, created_at) VALUES (:r, :u, :q, :ok, :f, :now)"),
+        [{"r": rid, "u": uid, "q": -x["id"], "ok": x["ok"], "f": x["clean"], "now": now} for x in out if x["v"] is not None])
+    best = None if st.get("retry") else await conn.scalar(text(
+        "SELECT MAX(points) FROM karvon_results WHERE user_id = :u AND topic_id = :t AND mode = :m"), {"u": uid, "t": st["topic"]["id"], "m": mode})
+    return {"attempt": None, "result": rid, "bolim": "inter", "total": total, "correct": correct, "pct": pct_1(correct, total),
+            "grade": grade_of(correct / total * 100), "pts": st["pts"], "best": best, "items": out, "retry": bool(st.get("retry"))}
 
 
 async def api_kv_finish(request):
@@ -540,6 +666,10 @@ async def api_kv_finish(request):
         if not st["a"]:
             await s.commit()
             return web.json_response({"empty": True})
+        if st.get("bolim") == "inter":
+            res = await _finish_inter(conn, uid, st)
+            await s.commit()
+            return web.json_response(res)
         ids = [x["v"]["id"] for x in st["q"]]
         user = await s.get(User, uid)
         qs = {q.id: q for q in (await s.scalars(select(Question).where(Question.id.in_(ids)))).all()}
@@ -620,6 +750,8 @@ def setup(app: web.Application) -> None:
     r.add_get("/api/kv/me", _gate(api_kv_me))
     r.add_get("/api/kv/state", _gate(api_kv_state))
     r.add_get("/api/kv/topic/{id:\\d{1,9}}", _gate(api_kv_topic))
+    r.add_get("/api/kv/topics/{id:\\d{1,9}}", _gate(api_kv_topics))
+    r.add_post("/api/kv/step", _gate(api_kv_step))
     r.add_post("/api/kv/start", _gate(api_kv_start))
     r.add_post("/api/kv/help", _gate(api_kv_help))
     r.add_post("/api/kv/answer", _gate(api_kv_answer))

@@ -140,31 +140,35 @@
   }
   const each = (sel, f) => $("q").querySelectorAll(sel).forEach(f);
   async function topics(sid) {
-    const d = await api("/api/s/topics/" + sid);
+    const d = await api("/api/kv/topics/" + sid);
     view("daryo", "", "", "", 3);
-    $("q").innerHTML = `<div class="pg"><button id="bk">← Fanlar</button><h1>${esc(d.subject.name)}</h1><p>Mavzuni tanlang.</p><div class="list">${d.topics.map((t, k) => `<button class="it" data-t="${k}" ${t.count ? "" : "disabled"}><span>${esc(t.name)}<small>${t.count} ta savol</small></span><span>→</span></button>`).join("")}</div></div>`;
+    $("q").innerHTML = `<div class="pg"><button id="bk">← Fanlar</button><h1>${esc(d.subject.name)}</h1><p>Mavzuni tanlang.</p><div class="list">${d.topics.map((t, k) => `<button class="it" data-t="${k}" ${t.count || t.inter ? "" : "disabled"}><span>${esc(t.name)}<small>${t.inter ? `${t.inter} ta interaktiv, ` : ""}${t.count} ta test savoli</small></span><span>→</span></button>`).join("")}</div></div>`;
     $("q").scrollTop = 0; $("bk").onclick = home;
     each("[data-t]", (b) => (b.onclick = () => setup(d.topics[+b.dataset.t], () => once(() => topics(sid)))));
   }
   function setup(t, back) {
-    let mode = "mashq", size = DEMO ? ME.sizes[1] : ME.sizes[0];
+    /* mavzu ichida ikki bo'lim: «Interaktiv» (maxsus savollar) va «Test» (A–D savollar) */
+    let mode = "mashq", size = DEMO ? ME.sizes[1] : ME.sizes[0], part = t.inter ? "inter" : "test";
     view("bahor", "", "", "", 3);
     const draw = () => {
-      const sz = ME.sizes.filter((n, k) => !k || t.count > ME.sizes[k - 1]);
-      $("q").innerHTML = `<div class="pg"><button id="bk">← Orqaga</button><h1>${esc(t.name)}</h1><p>${mode === "mashq" ? "50/50, dalil va yana bir imkon bor. Javob darrov tekshiriladi." : "Yordam yo'q, har savolga 2 daqiqa. Natija oxirida chiqadi."}</p>` +
+      const all = part === "inter" ? t.inter : t.count, sz = ME.sizes.filter((n, k) => !k || all > ME.sizes[k - 1]);
+      if (!sz.includes(size)) size = sz[0];
+      const card = (p, name, n, sub) => `<button data-part="${p}" aria-pressed="${part === p}" ${n ? "" : "disabled"}><b>${name}</b><span>${n ? sub : "bu mavzuda hali yo'q"}</span><small>${n ? n + " ta savol" : ""}</small></button>`;
+      $("q").innerHTML = `<div class="pg"><button id="bk">← Orqaga</button><h1>${esc(t.name)}</h1>` + (DEMO ? "" : `<div class="parts">${card("inter", "Interaktiv", t.inter, "suhbat, xaritaga sudrash, yilni chamalash, matnni to'ldirish")}${card("test", "Test", t.count, "A–D variantli savollar")}</div>`) + `<p>${mode === "mashq" ? "50/50, dalil va yana bir imkon bor. Javob darrov tekshiriladi." : "Yordam yo'q, har savolga 2 daqiqa. Natija oxirida chiqadi."}</p>` +
         `<b>Rejim</b><div class="seg"><button data-m="mashq" aria-pressed="${mode === "mashq"}">Mashq</button><button data-m="imtihon" aria-pressed="${mode === "imtihon"}">Imtihon</button></div>` +
-        `<b>Nechta shahar (savol)</b><div class="seg">${sz.map((n) => `<button data-n="${n}" aria-pressed="${n === size}">${Math.min(n, t.count)}</button>`).join("")}</div><button class="main" id="go" style="width:100%;min-height:58px;font-size:20px">Karvonni yo'lga chiqarish</button></div>`;
+        `<b>Nechta shahar (savol)</b><div class="seg">${sz.map((n) => `<button data-n="${n}" aria-pressed="${n === size}">${Math.min(n, all)}</button>`).join("")}</div><button class="main" id="go" style="width:100%;min-height:58px;font-size:20px">Karvonni yo'lga chiqarish</button></div>`;
       $("bk").onclick = back;
+      each("[data-part]", (b) => (b.onclick = () => { part = b.dataset.part; draw(); }));
       each("[data-m]", (b) => (b.onclick = () => { mode = b.dataset.m; draw(); }));
       each("[data-n]", (b) => (b.onclick = () => { size = +b.dataset.n; draw(); }));
-      $("go").onclick = () => once(async () => begin(await api("/api/kv/start", { topic_id: t.id, size, mode })));
+      $("go").onclick = () => once(async () => begin(await api("/api/kv/start", { topic_id: t.id, size, mode, bolim: part })));
     };
     draw(); $("q").scrollTop = 0;
   }
 
   /* ---------- test ---------- */
   function begin(d) {
-    S = d; S.stops = stops(S.questions.length); C = null;
+    S = d; S.d = S.d || {}; S.stops = stops(S.questions.length); C = null;
     i = S.questions.findIndex((q) => !S.a[q.id]);
     if (S.sec != null) { S.until = Date.now() + S.sec * 1000; clearInterval(clock); clock = setInterval(tick, 1000); }
     if (i < 0) return finish();
@@ -191,12 +195,12 @@
     return t.every((x) => x.length <= 34) ? "doors" : "list";
   }
   const isTF = (q) => q.k === "multi" && /hukm|fikr|ma[‘’'ʼ`]?lumot|to[‘’'ʻ`]g[‘’'ʻ`]ri/i.test(q.t);
-  const fresh = (q) => ({ v: q.k === "multi" ? [] : slotty(q.k) ? Array(slotN(q)).fill(null) : q.k === "place" ? q.items.map(() => null) : q.k === "pick" ? q.sel.map(() => null) : q.k === "open" ? q.f.map(() => "") : q.k === "year" ? Math.round((q.lo + q.hi) / 2) : q.k === "suhbat" ? [] : null,
-    tf: q.k === "multi" ? q.items.map(() => null) : null, sel: null, sure: false, done: false, offer: false, log: [] });
+  const fresh = (q) => Object.assign({ v: q.k === "multi" ? [] : slotty(q.k) ? Array(slotN(q)).fill(null) : q.k === "place" ? q.items.map(() => null) : q.k === "pick" ? q.sel.map(() => null) : q.k === "open" ? q.f.map(() => "") : q.k === "year" ? q.lo : q.k === "suhbat" ? [] : null,
+    tf: q.k === "multi" ? q.items.map(() => null) : null, sel: null, sure: false, done: false, offer: false, log: [] }, S.d[q.id]);
   function ready(q) {
     const v = C.v;
     if (q.k === "one") return v != null;
-    if (q.k === "year") return true;
+    if (q.k === "year") return v !== ((H().half || {}).range || [q.lo])[0];   /* chiziq hali surilmagan */
     if (q.k === "multi") return isTF(q) ? C.tf.every((x) => x !== null) && v.length > 0 : v.length > 0;
     if (q.k === "open") return v.every((x) => x.trim());
     if (q.k === "suhbat") return v.length === q.n;
@@ -253,7 +257,7 @@
     if (q.k === "place") return (C.done ? `<div class="list">${q.items.map((t, k) => `<div class="opt ${mark(D, D && D.c[k] === C.v[k])}"><span>${esc(t)}: <b style="all:unset;font-weight:700">${esc(q.dots[D ? D.c[k] : C.v[k]])}</b></span></div>`).join("")}</div>` : `<p>Yorliqni xaritadagi nuqtaga olib boring. Telefonda: yorliqni, keyin nuqtani bosing. Qo'yilganini qaytarish uchun ustiga bosing.</p>` + bankHTML(q, q.items) + `<div class="list" style="margin-top:10px">${q.items.map((t, k) => (C.v[k] === null ? "" : `<button class="opt" data-b="${k}" ${locked(k) ? "disabled" : ""}><span>${esc(t)}: ${esc(q.dots[C.v[k]])}</span></button>`)).join("")}</div>`);
     /* suhbat */
     const st = C.log, now = C.step || q.first;
-    return `<div class="trust"><span>Saroydagi ishonch</span>${Array.from({ length: q.n }, (_, k) => `<i class="${st[k] ? (st[k].ok ? "on" : "off") : ""}"></i>`).join("")}</div><div class="talk">` +
+    return `<div class="trust"><span>Suhbatdagi ishonch</span>${Array.from({ length: q.n }, (_, k) => `<i class="${st[k] ? (st[k].ok ? "on" : "off") : ""}"></i>`).join("")}</div><div class="talk">` +
       (st.length ? `<div class="me ${"old"}">${esc(st[st.length - 1].me)}</div>` : "") +
       `<div class="say">${face(now.who)}<div><b>${esc(now.name)}</b>${esc(now.t)}</div></div>` +
       (C.done || !now.o ? "" : `<div class="list">${now.o.map((t, k) => `<button class="opt" data-d="${k}"><b>${k + 1}</b><span>${esc(t)}</span></button>`).join("")}</div>`) + `</div>`;
@@ -342,7 +346,7 @@
     each("[data-p]", (s) => (s.onchange = () => { C.v[s.dataset.p] = s.value === "" ? null : +s.value; $("ck").disabled = !ready(q); quiet(); }));
     each("[data-b]", (b) => (b.onclick = () => { C.v[b.dataset.b] = null; touch(); draw(); }));
     each("[data-d]", (b) => (b.onclick = () => step(q, +b.dataset.d)));
-    if ($("yr")) $("yr").oninput = (e) => { C.v = +e.target.value; $("yy").textContent = C.v; quiet(); };
+    if ($("yr")) $("yr").oninput = (e) => { C.v = +e.target.value; $("yy").textContent = C.v; $("ck").disabled = !ready(q); quiet(); };
     each(".slot", (b) => (b.onclick = () => { const k = +b.dataset.s; if (C.v[k] != null) C.v[k] = null; else C.sel = C.sel === "s" + k ? null : "s" + k; touch(); draw(); }));
     each(".chip", (b) => drag(q, b));
     if ($("tfc")) swipe(q, $("tfc"));
@@ -373,7 +377,9 @@
   }
   const step = (q, k) => once(async () => {
     const r = await api("/api/kv/step", { sid: S.sid, qid: q.id, step: C.v.length, v: k }), now = C.step || q.first;
-    C.v.push(k); C.log.push({ me: now.o[k], ok: r.ok }); C.step = r.next; beep(r.ok ? GOOD : BAD); draw();
+    if (r.late) { toast("Vaqt tugadi."); return finish(); }
+    const got = r.v == null ? k : r.v;   /* javob boshqa oynada berilgan bo'lsa, o'shanisi qoladi */
+    C.v.push(got); C.log.push({ me: now.o[got], ok: r.ok }); C.step = r.next; S.d[q.id] = { v: C.v, log: C.log, step: C.step }; beep(r.ok ? GOOD : BAD); draw();
   });
 
   const check = () => {
@@ -420,10 +426,10 @@
     $("q").innerHTML = `<div class="pg"><span class="big">${r.correct} / ${r.total}</span><h2>${esc(r.grade)}, ${r.pct}%${r.pct >= 50 && r.best && r.best <= r.pts ? ". Bu mavzudagi eng yaxshi ballingiz!" : ""}</h2>` +
       `<div class="tri"><div><b>${n((x) => x.clean && !x.used)}</b>yordamsiz topdingiz</div><div><b>${n((x) => x.ok && !(x.clean && !x.used))}</b>yordam bilan topdingiz</div><div><b>${n((x) => !x.ok)}</b>topilmadi</div></div>` + (n((x) => !x.ok && x.sure) ? `<p>«Aniq bilaman» deb adashgan savollaringiz: ${n((x) => !x.ok && x.sure)}. Avval shularni qayta o'qing.</p>` : "") +
       (bad ? `<button class="main" id="redo" style="width:100%">Faqat xatolarni qayta ishlash (${bad})</button>` : "") + `<div class="res">${r.items.map((x, k) => { const q = by[x.id]; return `<details class="${x.ok ? "" : "x"}"><summary>${esc(old.stops[k][0])}: ${esc(q.t || KIND[q.k])}</summary><p><b>To'g'ri javob:</b> ${esc(answer(q, x.c))}</p>${x.e ? `<p>${esc(x.e)}</p>` : ""}</details>`; }).join("")}</div>` +
-      `<p>${DEMO ? esc(DEMO.after) : r.retry ? "To'g'ri topilganlari «Mening xatolarim»dan chiqarildi." : "Natija botdagi «Testlar tarixi»ga yozildi, xatolar «Mening xatolarim»ga tushdi."}</p><div class="bot"><button id="hm">Boshqa mavzu tanlash</button></div></div>`;
+      `<p>${DEMO ? esc(DEMO.after) : r.bolim === "inter" ? "Natija Karvon hisobingizga yozildi. U testlar statistikasi va reytingga qo'shilmaydi." : r.retry ? "To'g'ri topilganlari «Mening xatolarim»dan chiqarildi." : "Natija botdagi «Testlar tarixi»ga yozildi, xatolar «Mening xatolarim»ga tushdi."}</p><div class="bot"><button id="hm">Boshqa mavzu tanlash</button></div></div>`;
     $("q").scrollTop = 0; if (!bad) gems();
-    if ($("redo")) $("redo").onclick = () => once(async () => begin(await api("/api/kv/start", { retry: r.attempt, ids: r.items.filter((x) => !x.clean && x.v !== null).map((x) => x.id) })));
-    if ($("redo") && r.attempt == null) $("redo").remove();
+    if ($("redo")) $("redo").onclick = () => once(async () => begin(await api("/api/kv/start", r.result ? { retry_i: r.result } : { retry: r.attempt, ids: r.items.filter((x) => !x.clean && x.v !== null).map((x) => x.id) })));
+    if ($("redo") && r.attempt == null && !r.result) $("redo").remove();
     $("hm").onclick = home;
     END = drawEnd;
   }
