@@ -41,6 +41,7 @@
         if (d.on) confirmSheet("Saralashni o'chirasizmi?", "Shundan keyin yuklangan savollar tekshiruvsiz darhol o'quvchilarga chiqadi. Hozir kutayotganlari shu yerda qoladi.", "Ha, o'chirish", go);
         else go();
       })));
+    nodes.push(row("🔁 Qayta ko'rish", "Saralashdan o'tgan savollarni yana birma-bir ko'rib, yoqmaganini olib tashlash", () => qkHome(() => home(back))));
     if (d.tr_total) nodes.push(row(`🌐 Tarjimalar (${d.tr_total})`, "Eskirgan yoki AI taklif qilgan ru/en tarjimalar", () => trScreen(() => home(back), [])));
     if (!d.total) nodes.push(good("Saralashni kutayotgan savol yo'q."));
     for (const s of d.subjects) nodes.push(row(s.name, `${s.pending} ta savol kutmoqda` + (s.check ? ` · ⚠️ ${s.check} tasi o'quvchilar javobiga ko'ra qaytgan` : ""), () => subject(s, () => home(back))));
@@ -230,8 +231,8 @@
   }
 
   /* ---------- tahrirlash: A–D (matnli yoki rasmli) va yozma savol ---------- */
-  function editForm(q, tid, back, d, laterMode) {
-    const back2 = () => topic(tid, back, d, laterMode);
+  function editForm(q, tid, back, d, laterMode, custom) {
+    const back2 = custom ? custom.back : () => topic(tid, back, d, laterMode);
     const expl = taField(q.explanation, "Izoh: nega bu javob to'g'ri", 70);
     const src = inField(q.source, "Manba: sinf, darslik, yil, bet");
     const fields = [];
@@ -262,6 +263,7 @@
       }
     }
     const save = async (action) => {
+      if (custom) return custom.save(collect());
       if (busy) return; busy = true;
       try {
         const nd = await post("/api/sr/act", { kind: q.kind, id: q.id, action, edit: collect() });
@@ -274,9 +276,91 @@
       busy = false;
     };
     screen("✏️ Tahrirlash", `${q.n}-savol`, back2, ...fields, expl, src,
-      btn("", "✅ Saqlash va tasdiqlash", () => save("ok"), "check"),
-      laterMode ? null : btn("alt", "Saqlash, keyinroq ko'raman", () => save("later")),
+      btn("", custom ? "✅ Saqlash" : "✅ Saqlash va tasdiqlash", () => save("ok"), "check"),
+      laterMode || custom ? null : btn("alt", "Saqlash, keyinroq ko'raman", () => save("later")),
       btn("alt", "Bekor qilish", back2));
+  }
+
+  /* ---------- 🔁 Qayta ko'rish: saralashdan o'tgan savollar (o'quvchilarga ko'rinib turadi) ---------- */
+  async function qkHome(back) {
+    wait();
+    let d;
+    try { d = await api("/api/sr/qk/home"); } catch (e) { return fail(e, back); }
+    const nodes = [el("div", { class: "glass" },
+      el("b", {}, `Qayta ko'rilmagan: ${d.left} ta (jami ${d.total} ta)`),
+      el("div", { class: "hint" }, "Bu savollar hozir o'quvchilarga ko'rinib turibdi. ✅ Qoldirsangiz, belgilanadi va yana chiqmaydi. 🗑 Olib tashlasangiz, testlardan yo'qoladi (o'quvchilarning eski natijalari saqlanadi)."))];
+    if (!d.subjects.length) nodes.push(good("Bazada savol yo'q."));
+    for (const s of d.subjects) nodes.push(row(s.name, s.left ? `${s.left} ta qayta ko'rilmagan · jami ${s.total}` : `✅ Hammasi qayta ko'rildi · jami ${s.total}`, () => qkSubject(s.id, () => qkHome(back))));
+    screen("🔁 Qayta ko'rish", null, back, ...nodes);
+  }
+
+  async function qkSubject(sid, back) {
+    wait();
+    let s;
+    try { s = (await api("/api/sr/qk/home")).subjects.find((x) => x.id === sid); } catch (e) { return fail(e, back); }
+    if (!s) return back();
+    const here = () => qkSubject(sid, back);
+    const nodes = s.topics.map((t) => row(t.name, t.left ? `${t.left} ta qayta ko'rilmagan · jami ${t.total}` : `✅ Qayta ko'rildi · jami ${t.total}`,
+      () => qkTopic(t.id, here)));
+    screen(s.name, "Mavzuni tanlang:", back, ...nodes);
+  }
+
+  async function qkTopic(tid, back, d, skip, undo) {
+    skip = skip || [];
+    if (!d) {
+      wait();
+      try { d = await api(`/api/sr/qk/topic/${tid}` + (skip.length ? "?skip=" + skip.join(",") : "")); } catch (e) { return fail(e, back); }
+    }
+    const sub = `${d.subject} · ${d.name}`;
+    const act = async (body, msg, nextUndo) => {
+      if (busy) return; busy = true;
+      try {
+        const nd = await post("/api/sr/qk/act", { ...body, skip });
+        if (msg) toast(msg);
+        if (nd.note) setTimeout(() => toast(nd.note), 1800);
+        ok();
+        busy = false;
+        return qkTopic(tid, back, nd, skip, nextUndo || null);
+      } catch (e) { toast(e.message); }
+      busy = false;
+    };
+    const undoBtn = undo ? btn("alt small", "↩️ Olib tashlanganni qaytarish", () => act({ kind: undo.kind, id: undo.id, action: "restore" }, "↩️ Savol qaytarildi")) : null;
+    const q = d.questions[0];
+    if (!q) {
+      const nodes = [undoBtn];
+      if (d.left) {
+        nodes.push(el("div", { class: "glass" }, el("b", {}, `⏭ O'tkazib yuborilgan: ${d.left} ta`),
+          el("div", { class: "hint" }, "Ularni yana ko'rasizmi?")),
+          btn("", "O'tkazilganlarni ko'rish", () => qkTopic(tid, back)));
+      } else {
+        nodes.push(good(`Bu mavzudagi ${d.total} ta savolning hammasi qayta ko'rildi. ✅`),
+          btn("alt", "🔁 Boshidan yana ko'rish", () => confirmSheet("Boshidan boshlaysizmi?",
+            "Bu mavzudagi hamma savol yana «qayta ko'rilmagan» bo'ladi. Savollar o'chmaydi.", "Ha, boshidan",
+            async () => { try { const nd = await post("/api/sr/qk/reset", { topic_id: tid }); qkTopic(tid, back, nd); } catch (e) { toast(e.message); } })));
+      }
+      nodes.push(btn("alt", "Orqaga", back));
+      return screen("🔁 Qayta ko'rish", sub, back, ...nodes);
+    }
+    const nodes = [undoBtn, el("div", { class: "hint" }, `Qoldi: ${d.left} ta · jami ${d.total} ta` + (skip.length ? ` · ⏭ ${skip.length}` : ""))];
+    nodes.push(el("div", { class: "glass" },
+      el("b", {}, `${DOT[q.level]} ${q.n}-savol` + (q.kind === "o" ? " · ✍️ yozma javobli" : "")),
+      q.flags.length ? el("div", { class: "hint pre", style: "margin-top:6px" }, q.flags.map((f) => "• " + f).join("\n"))
+        : el("div", { class: "hint", style: "margin-top:6px" }, "Avto-tekshiruv muammo topmadi.")));
+    if (q.stats) nodes.push(el("div", { class: "hint" }, q.stats));
+    qBody(q, nodes);
+    const base = { kind: q.kind, id: q.id };
+    nodes.push(el("div", { class: "row", style: "margin-top:8px" },
+      btn("grow", "✅ Qoldirish", () => act({ ...base, action: "keep" }, "✅ Qoldirildi")),
+      btn("alt grow", "✏️ Tahrirlash", () => editForm(q, tid, back, d, false, {
+        back: () => qkTopic(tid, back, d, skip, undo),
+        save: (edit) => act({ ...base, action: "keep", edit }, "✅ Saqlandi"),
+      }))));
+    nodes.push(el("div", { class: "row" },
+      btn("alt grow", "⏭ O'tkazish", () => qkTopic(tid, back, null, skip.concat([`${q.kind}:${q.id}`]))),
+      btn("alt grow", "🗑 Olib tashlash", () => confirmSheet("Savolni olib tashlaysizmi?",
+        "Savol testlardan yo'qoladi. O'quvchilarning eski natijalari saqlanadi. Adashsangiz, keyingi ekranda «↩️ qaytarish» bor.",
+        "Ha, olib tashlash", () => act({ ...base, action: "delete" }, "🗑 Olib tashlandi", { kind: q.kind, id: q.id })))));
+    screen("🔁 Qayta ko'rish", sub, back, ...nodes);
   }
 
   OQ.saralash = home;

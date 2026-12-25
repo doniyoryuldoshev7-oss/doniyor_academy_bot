@@ -158,6 +158,16 @@ async def init_db():
                     "review VARCHAR(10) NOT NULL DEFAULT 'ok'"
                 ))
 
+        # qk_at — saralashdan o'tgan savolni qayta ko'rikda admin ko'rgan vaqti (NULL = hali qayta ko'rilmagan)
+        for _tb in ("questions", "open_questions"):
+            if database_url.startswith("postgresql+asyncpg://"):
+                await conn.execute(text(f"ALTER TABLE {_tb} ADD COLUMN IF NOT EXISTS qk_at TIMESTAMP NULL"))
+            else:
+                _cols = await conn.execute(text(f"PRAGMA table_info({_tb})"))
+                _have = {r[1] for r in _cols.fetchall()}
+                if _have and "qk_at" not in _have:
+                    await conn.execute(text(f"ALTER TABLE {_tb} ADD COLUMN qk_at TIMESTAMP NULL"))
+
         # users jadvaliga group_name ustunini qo'shish
         if database_url.startswith("postgresql+asyncpg://"):
             await conn.execute(

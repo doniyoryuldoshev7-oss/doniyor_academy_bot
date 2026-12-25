@@ -446,9 +446,188 @@ async def api_sr_tr_del(request):
         q = await s.get(Question, qid)
         return web.json_response({"item": await _tr_item(s, q) if q else None})
 
+# ---------------------------------------------------------------
+#  🔁 Qayta ko'rish: saralashdan o'tgan (o'quvchilarga ko'rinib turgan) savollarni yana birma-bir ko'rish.
+#  Savollar shu paytda ham o'quvchilarga ko'rinadi. ✅ Qoldirish → qk_at belgilanadi; 🗑 Olib tashlash →
+#  yashirin o'chirish (review="del", o'quvchilar natijasi saqlanadi), ↩️ bilan qaytarsa bo'ladi.
+# ---------------------------------------------------------------
+QK_BATCH = 10
+
+
+def _qk_live(model):
+    if model is Question:
+        return (Question.is_active.is_(True), Question.review == "ok")
+    return (OpenQuestion.review == "ok",)
+
+
+async def api_sr_qk_home(request):
+    await _admin(request)
+    async with SessionLocal() as s:
+        counts: dict[int, list[int]] = {}  # topic_id -> [jami, qayta ko'rilmagan]
+        for model in (Question, OpenQuestion):
+            rows = (await s.execute(
+                select(model.topic_id, func.count(model.id), func.count(model.id).filter(model.qk_at.is_(None)))
+                .where(*_qk_live(model)).group_by(model.topic_id))).all()
+            for tid, n, left in rows:
+                c = counts.setdefault(tid, [0, 0])
+                c[0] += int(n or 0)
+                c[1] += int(left or 0)
+        topics = (await s.scalars(select(Topic).where(Topic.id.in_(list(counts) or [0])))).all()
+        subjects = (await s.scalars(select(Subject).where(
+            Subject.id.in_(list({t.subject_id for t in topics}) or [0])))).all()
+    by_s: dict[int, list] = {}
+    for t in topics:
+        by_s.setdefault(t.subject_id, []).append(t)
+    out = []
+    for sub in sorted(subjects, key=skey):
+        items = [{"id": t.id, "name": t.name, "total": counts[t.id][0], "left": counts[t.id][1]}
+                 for t in sorted(by_s.get(sub.id, []), key=tkey)]
+        out.append({"id": sub.id, "name": sub.name, "topics": items,
+                    "total": sum(x["total"] for x in items), "left": sum(x["left"] for x in items)})
+    return web.json_response({"subjects": out, "left": sum(x["left"] for x in out),
+                              "total": sum(x["total"] for x in out)})
+
+
+async def _qk_state(s, tid: int, skip: set[tuple[str, int]] | None = None) -> dict | None:
+    """Mavzuda hali qayta ko'rilmagan savollardan keyingi QK_BATCH tasi (avto-tekshiruv va o'quvchilar tanlovi bilan)."""
+    from .services import saralash
+    from .services.savol_import import split_source
+
+    skip = skip or set()
+    t = await s.get(Topic, tid)
+    if t is None:
+        return None
+    sub = await s.get(Subject, t.subject_id)
+    qs = (await s.scalars(select(Question).where(Question.topic_id == tid, *_qk_live(Question))
+                          .order_by(Question.id))).all()
+    oqs = (await s.scalars(select(OpenQuestion).where(OpenQuestion.topic_id == tid, *_qk_live(OpenQuestion))
+                           .order_by(OpenQuestion.id))).all()
+    left_q = [q for q in qs if q.qk_at is None]
+    left_o = [o for o in oqs if o.qk_at is None]
+    total, left = len(qs) + len(oqs), len(left_q) + len(left_o)
+    batch_q = [q for q in left_q if ("q", q.id) not in skip][:QK_BATCH]
+    batch_o = [o for o in left_o if ("o", o.id) not in skip][:max(0, QK_BATCH - len(batch_q))]
+    trs = await _tr_map(s, [q.id for q in batch_q])
+    picks = await saralash.answer_picks(s, [q.id for q in batch_q])
+    every = [(f"#{q.id}-savol", q.text or "", saralash.right_text(q), q.id) for q in qs]
+    out = []
+    for q in batch_q:
+        others = [(n, tx, r) for n, tx, r, i in every if i != q.id]
+        flags = saralash.audit_one(saralash.as_item(q), others)
+        v = _q_view(q, qs.index(q) + 1, flags, trs, split_source, saralash)
+        v["stats"] = saralash.picks_line(picks.get(q.id), v["correct"])
+        out.append(v)
+    o_all = [(f"#{o.id}-yozma savol", o.stem or "", o.id) for o in oqs]
+    for o in batch_o:
+        v = saralash.open_view(o)
+        flags = saralash.audit_open(v, [(n, tx) for n, tx, i in o_all if i != o.id])
+        out.append({"kind": "o", "id": o.id, "n": len(qs) + oqs.index(o) + 1, **v, "img": bool(v["img"]),
+                    "review": o.review, "mode": "open", "tr": {}, "level": saralash.level(flags),
+                    "flags": [r for _, r in flags], "stats": ""})
+    return {"id": t.id, "name": t.name, "subject": sub.name if sub else "", "total": total, "left": left,
+            "skipped": len(skip), "questions": out}
+
+
+def _qk_skip(raw) -> set[tuple[str, int]]:
+    out = set()
+    for x in raw or []:
+        try:
+            k, i = str(x).split(":", 1)
+            if k in ("q", "o"):
+                out.add((k, int(i)))
+        except ValueError:
+            continue
+    return out
+
+
+async def api_sr_qk_topic(request):
+    _err, _ = _helpers()
+    await _admin(request)
+    skip = _qk_skip((request.query.get("skip") or "").split(",") if request.query.get("skip") else [])
+    async with SessionLocal() as s:
+        st = await _qk_state(s, int(request.match_info["id"]), skip)
+    return web.json_response(st) if st else _err("Mavzu topilmadi.", 404)
+
+
+async def api_sr_qk_act(request):
+    """Qayta ko'rik: action = keep (✅ qoldirish, edit bilan ham) | delete (🗑 olib tashlash) | restore (↩️ qaytarish)."""
+    from datetime import datetime
+
+    from .services import saralash
+
+    _err, _json = _helpers()
+    await _admin(request)
+    body = await _json(request)
+    act = body.get("action")
+    kind = body.get("kind") or "q"
+    try:
+        qid = int(body.get("id"))
+    except (TypeError, ValueError):
+        return _err("Savol tanlanmadi.")
+    if act not in ("keep", "delete", "restore"):
+        return _err("Noma'lum amal.")
+    note = ""
+    async with SessionLocal() as s:
+        q = await s.get(OpenQuestion if kind == "o" else Question, qid)
+        if q is None:
+            return _err("Savol topilmadi.", 404)
+        if act == "restore":
+            if q.review != "del":
+                return _err("Bu savol o'chirilmagan.")
+            q.review = "ok"
+            if kind == "q":
+                q.is_active = True
+            q.qk_at = datetime.utcnow()
+        else:
+            live = q.review == "ok" and (kind == "o" or q.is_active)
+            if not live:
+                return _err("Bu savol allaqachon olib tashlangan yoki saralashda.", 404)
+            if act == "delete":
+                q.review = "del"
+                if kind == "q":
+                    q.is_active = False
+            else:
+                ed = body.get("edit")
+                if kind == "o":
+                    if isinstance(ed, dict):
+                        parts, e = saralash.open_parts(ed, q.parts)
+                        if e:
+                            return _err(e)
+                        q.stem = " ".join(str(ed.get("stem") or "").split())
+                        q.parts = parts
+                elif isinstance(ed, dict):
+                    bad, note = await _act_closed(s, q, "ok", ed, _err)
+                    if bad is not None:
+                        return bad
+                q.qk_at = datetime.utcnow()
+        tid = q.topic_id
+        await s.commit()
+        st = await _qk_state(s, tid, _qk_skip(body.get("skip")))
+    return web.json_response({**(st or {}), "note": note})
+
+
+async def api_sr_qk_reset(request):
+    """Mavzuni qayta ko'rishni boshidan boshlash (hamma savol yana «qayta ko'rilmagan»)."""
+    from sqlalchemy import update
+
+    _err, _json = _helpers()
+    await _admin(request)
+    body = await _json(request)
+    tid = int(body.get("topic_id") or 0)
+    async with SessionLocal() as s:
+        for model in (Question, OpenQuestion):
+            await s.execute(update(model).where(model.topic_id == tid, *_qk_live(model)).values(qk_at=None))
+        await s.commit()
+        st = await _qk_state(s, tid)
+    return web.json_response(st) if st else _err("Mavzu topilmadi.", 404)
+
 
 def setup(app: web.Application) -> None:
     r = app.router
+    r.add_get("/api/sr/qk/home", api_sr_qk_home)
+    r.add_get("/api/sr/qk/topic/{id:\\d+}", api_sr_qk_topic)
+    r.add_post("/api/sr/qk/act", api_sr_qk_act)
+    r.add_post("/api/sr/qk/reset", api_sr_qk_reset)
     r.add_get("/api/sr/home", api_sr_home)
     r.add_get("/api/sr/topic/{id:\\d+}", api_sr_topic)
     r.add_post("/api/sr/act", api_sr_act)
