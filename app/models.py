@@ -41,6 +41,7 @@ class Question(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=__import__("sqlalchemy").true())
     # Saralash holati (app/services/saralash.py): ok | new | later | undo
     review: Mapped[str] = mapped_column(String(10), default="ok", server_default="ok")
+    qk_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # qayta ko'rikda «✅ qoldirilgan» vaqti
 
     id: Mapped[int] = mapped_column(primary_key=True)
 
@@ -480,6 +481,7 @@ class OpenQuestion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     # Saralash holati (app/services/saralash.py): ok | new | later
     review: Mapped[str] = mapped_column(String(10), default="ok", server_default="ok")
+    qk_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # qayta ko'rikda «✅ qoldirilgan» vaqti
 
 
 class ImportBatch(Base):
