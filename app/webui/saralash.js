@@ -25,7 +25,7 @@
 
   /* ---------- keng rejim (kompyuter): katta yozuv, ikki ustun, klaviatura, to'liq ekran.
      Saralash ichida pastki menyu yashiriladi (tugmalarni yopmaydi). Telefonda bitta ustun qoladi.
-     «💻 Kompyuter brauzerida ochish»: 12 soatlik shaxsiy havola (/app?sr=...), faqat Saralash ochiladi. ---------- */
+     Alohida sahifa <manzil>/saralash: Telegram orqali bir bosishda kirish, 30 kun; faqat Saralash ochiladi. ---------- */
   const TG = window.Telegram && window.Telegram.WebApp;
   const BROWSER = !!window.SR_TOKEN;
   const DESK = !!TG && ["tdesktop", "macos", "weba", "webk", "web", "unigram"].includes(TG.platform);
@@ -86,9 +86,10 @@
     let r;
     try { r = await post("/api/sr/link", {}); } catch (e) { return toast(e.message); }
     try { if (TG && TG.openLink) TG.openLink(r.url); else window.open(r.url, "_blank"); } catch (e) { window.open(r.url, "_blank"); }
-    confirmSheet("💻 Brauzerda ochildi", "Agar brauzer o'zi ochilmasa, bu havolani nusxalab, kompyuter brauzeriga qo'ying:\n\n" + r.url +
-      "\n\nHavola 12 soat ishlaydi va faqat sizniki — uni hech kimga bermang.", "Havolani nusxalash", () => {
-      try { navigator.clipboard.writeText(r.url).then(() => toast("📋 Nusxalandi")); } catch (e) { toast(r.url); }
+    confirmSheet("💻 Kompyuterdagi Saralash sahifasi", "Sahifa brauzerda ochildi va shu kompyuterda " + r.days + " kun kirilgan holda turadi.\n\n" +
+      "Doimiy manzil (brauzerda saqlab qo'ying):\n" + r.address +
+      "\n\nBoshqa kompyuterda bu manzilni ochib, «Telegram orqali kirish»ni bosasiz. Agar brauzer o'zi ochilmagan bo'lsa, manzilni nusxalang.", "Manzilni nusxalash", () => {
+      try { navigator.clipboard.writeText(r.address).then(() => toast("📋 Nusxalandi")); } catch (e) { toast(r.address); }
     });
   }
 
@@ -101,7 +102,10 @@
     let d;
     try { d = await api("/api/sr/home"); } catch (e) { return fail(e, back); }
     AI = !!d.ai;
-    const nodes = [BROWSER ? null : el("div", { class: "row" }, fullBtn(), btn("alt small", "💻 Kompyuter brauzerida ochish", openInBrowser))];
+    const nodes = [BROWSER
+      ? el("div", { class: "row" }, btn("alt small", "🚪 Chiqish", () => confirmSheet("Bu kompyuterdan chiqasizmi?", "Keyingi safar yana «Telegram orqali kirish» bosiladi.", "Ha, chiqish",
+        () => { try { localStorage.removeItem("sr"); } catch (e) {} location.replace("/saralash"); })))
+      : el("div", { class: "row" }, fullBtn(), btn("alt small", "💻 Kompyuter brauzerida ochish", openInBrowser))];
     nodes.push(el("div", { class: "glass" },
       el("b", {}, d.on ? "✅ Saralash yoqilgan" : "⏸ Saralash o'chirilgan"),
       el("div", { class: "hint" }, d.on

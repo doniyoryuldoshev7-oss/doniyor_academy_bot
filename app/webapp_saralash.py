@@ -23,7 +23,7 @@ TR_WAIT = ("stale", "ai")
 #  Faqat Saralash API (/api/sr/) va savol rasmlari ochiladi; har so'rovda adminlik yana tekshiriladi.
 # ---------------------------------------------------------------
 SR_PATHS = ("/api/sr/", "/api/s/qimg/")
-SR_HOURS = 12
+SR_HOURS = 24 * 30  # brauzerda 30 kun kirilgan holda turadi («🚪 Chiqish» bilan o'chadi)
 
 
 def _sr_sig(body: str, token: str) -> str:
@@ -34,10 +34,10 @@ def _sr_sig(body: str, token: str) -> str:
     return hmac.new(key, body.encode(), hashlib.sha256).hexdigest()[:32]
 
 
-def make_sr_token(tg_id: int, token: str, now: float | None = None) -> str:
+def make_sr_token(tg_id: int, token: str, now: float | None = None, hours: int = SR_HOURS) -> str:
     import time
 
-    body = f"{int(tg_id)}.{int((now or time.time()) + SR_HOURS * 3600)}"
+    body = f"{int(tg_id)}.{int((now or time.time()) + hours * 3600)}"
     return f"{body}.{_sr_sig(body, token)}"
 
 
@@ -658,6 +658,77 @@ async def api_sr_qk_reset(request):
     return web.json_response(st) if st else _err("Mavzu topilmadi.", 404)
 
 
+# ---------------------------------------------------------------
+#  Alohida sahifa: <manzil>/saralash — brauzerda Telegram orqali bir bosishda kirish.
+#  Sahifa /srl/new dan bir martalik kod oladi → admin botda t.me/<bot>?start=srl_<kod> ni bosadi →
+#  bot approve_login() qiladi → sahifa /srl/check bilan imzolangan kalitni oladi (localStorage).
+# ---------------------------------------------------------------
+_LOGINS: dict[str, dict] = {}
+_LOGIN_TTL = 600
+_BOT_USERNAME = ""
+
+
+async def _bot_username() -> str:
+    global _BOT_USERNAME
+    if not _BOT_USERNAME:
+        from .webapp_elon import _Bot
+
+        async with _Bot() as bot:
+            _BOT_USERNAME = (await bot.get_me()).username or ""
+    return _BOT_USERNAME
+
+
+def _purge_logins() -> None:
+    import time
+
+    now = time.time()
+    for k in [k for k, v in _LOGINS.items() if now - v["t"] > _LOGIN_TTL]:
+        _LOGINS.pop(k, None)
+
+
+def approve_login(nonce: str, tg_id: int) -> bool:
+    """Botdagi «Start» (srl_<kod>): kod hali kutilayotgan bo'lsa, shu admin bilan bog'lanadi."""
+    _purge_logins()
+    rec = _LOGINS.get(nonce or "")
+    if rec is None or rec["tg"] is not None:
+        return False
+    rec["tg"] = int(tg_id)
+    return True
+
+
+async def srl_new(request):
+    import secrets
+    import time
+
+    _purge_logins()
+    if len(_LOGINS) > 300:
+        return web.json_response({"error": "Hozir juda ko'p urinish. Birozdan keyin qayta urinib ko'ring."}, status=429)
+    try:
+        user = await _bot_username()
+    except Exception:  # noqa: BLE001
+        return web.json_response({"error": "Bot bilan bog'lanib bo'lmadi. Qayta urinib ko'ring."}, status=503)
+    nonce = secrets.token_urlsafe(18)
+    _LOGINS[nonce] = {"t": time.time(), "tg": None}
+    return web.json_response({"nonce": nonce, "url": f"https://t.me/{user}?start=srl_{nonce}"})
+
+
+async def srl_check(request):
+    from .admin_roles import is_full_admin
+    from .config import settings
+
+    _purge_logins()
+    nonce = request.query.get("n", "")
+    rec = _LOGINS.get(nonce)
+    if rec is None:
+        return web.json_response({"expired": True})
+    if rec["tg"] is None:
+        return web.json_response({"wait": True})
+    _LOGINS.pop(nonce, None)
+    if not is_full_admin(rec["tg"]):
+        return web.json_response({"error": "Saralash faqat adminlar uchun."}, status=403)
+    return web.json_response({"token": make_sr_token(rec["tg"], settings.bot_token)})
+
+
 async def api_sr_link(request):
     """Faqat Telegram ichidan (initData bilan) — brauzer uchun havola."""
     from .config import settings
@@ -668,13 +739,15 @@ async def api_sr_link(request):
     if not request.headers.get("X-Init-Data"):
         return _err("Havolani Telegram ichidagi veb-ilovadan oling.", 403)
     base = (public_base_url() or f"https://{request.host}").rstrip("/")
-    return web.json_response({"url": f"{base}/app?sr={make_sr_token(request['tg_id'], settings.bot_token)}",
-                              "hours": SR_HOURS})
+    return web.json_response({"url": f"{base}/saralash?sr={make_sr_token(request['tg_id'], settings.bot_token)}",
+                              "address": f"{base}/saralash", "days": SR_HOURS // 24})
 
 
 def setup(app: web.Application) -> None:
     r = app.router
     r.add_post("/api/sr/link", api_sr_link)
+    r.add_post("/srl/new", srl_new)
+    r.add_get("/srl/check", srl_check)
     r.add_get("/api/sr/qk/home", api_sr_qk_home)
     r.add_get("/api/sr/qk/topic/{id:\\d+}", api_sr_qk_topic)
     r.add_post("/api/sr/qk/act", api_sr_qk_act)
