@@ -177,6 +177,14 @@
 <script>
 "use strict";
 const tg = window.Telegram && window.Telegram.WebApp;
+/* kompyuter brauzerida Saralash: /app?sr=<12 soatlik havola> — havola manzil satridan olib tashlanadi */
+(function () {
+  try {
+    const q = new URLSearchParams(location.search), t = q.get("sr");
+    if (t) { sessionStorage.setItem("sr", t); q.delete("sr"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "")); }
+    if (!(tg && tg.initData)) window.SR_TOKEN = sessionStorage.getItem("sr") || "";
+  } catch (e) {}
+})();
 if (tg) {
   tg.ready();
   try { tg.expand(); } catch (e) {}
@@ -226,7 +234,7 @@ function toast(msg) {
 function haptic(kind) { try { tg.HapticFeedback.impactOccurred(kind || "light"); } catch (e) {} }
 function notify(kind) { try { tg.HapticFeedback.notificationOccurred(kind); } catch (e) {} }
 async function api(path, opts) {
-  const res = await fetch(path, Object.assign({ headers: { "X-Init-Data": (tg && tg.initData) || "", "Content-Type": "application/json", "X-Lang": (window.I18N ? I18N.lang() : "uz") } }, opts || {}));
+  const res = await fetch(path, Object.assign({ headers: { "X-Init-Data": (tg && tg.initData) || "", "X-Sr-Token": window.SR_TOKEN || "", "Content-Type": "application/json", "X-Lang": (window.I18N ? I18N.lang() : "uz") } }, opts || {}));
   let data = null;
   try { data = await res.json(); } catch (e) {}
   if (!res.ok) { const err = new Error((data && data.error) || "Xatolik yuz berdi"); err.status = res.status; throw err; }
@@ -266,7 +274,7 @@ function confirmSheet(title, text, yes, onYes) {
 }
 async function blobUrl(path) {
   if (S.blobs[path]) return S.blobs[path];
-  const res = await fetch(path, { headers: { "X-Init-Data": (tg && tg.initData) || "", "X-Lang": (window.I18N ? I18N.lang() : "uz") } });
+  const res = await fetch(path, { headers: { "X-Init-Data": (tg && tg.initData) || "", "X-Sr-Token": window.SR_TOKEN || "", "X-Lang": (window.I18N ? I18N.lang() : "uz") } });
   if (!res.ok) throw new Error("rasm");
   return (S.blobs[path] = URL.createObjectURL(await res.blob()));
 }
@@ -839,7 +847,17 @@ async function importScreen() {
 }
 
 /* ---------- boshlash ---------- */
-if (!tg || !tg.initData) fatal("Telegram ma'lumotlari topilmadi.");
+if ((!tg || !tg.initData) && window.SR_TOKEN) {
+  /* kompyuter brauzerida faqat Saralash (botdagi «💻 Kompyuter brauzerida ochish» havolasi) */
+  const srHome = () => {
+    if (!window.OQ || !window.OQ.saralash) return setTimeout(srHome, 150);
+    window.OQ.saralash(() => show(el("div", { class: "card" }, el("h2", {}, "🔎 Saralash yopildi"),
+      el("div", { class: "hint" }, "Bu oynani yopsangiz bo'ladi."),
+      el("button", { class: "btn", style: "margin-top:12px", onclick: srHome }, "🔎 Saralashga qaytish"))));
+  };
+  srHome();
+}
+else if (!tg || !tg.initData) fatal("Telegram ma'lumotlari topilmadi.");
 else {
   /* botdagi «🗺 Xarita o'yini» tugmasi: /app?go=xarita */
   const _go = new URLSearchParams(location.search).get("go");
