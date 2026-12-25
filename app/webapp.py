@@ -504,6 +504,7 @@ async def api_image(request: web.Request):
 def setup_webapp(app: web.Application) -> None:
     app.middlewares.append(auth_middleware)
     app.router.add_get("/app", page)
+    app.router.add_get("/saralash", page)  # kompyuter brauzerida alohida Saralash sahifasi
     try:
         from .webapp_oquvchi import setup_oquvchi
 

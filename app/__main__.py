@@ -174,6 +174,9 @@ async def main():
     dp.callback_query.outer_middleware(_serialize)
     dp.errors.register(on_error)
 
+    from .handlers import saralash_kirish
+
+    dp.include_router(saralash_kirish.router)  # /start srl_<kod> — start.router dan oldin
     dp.include_router(start.router)
     dp.include_router(student.router)
     from .handlers import limit as limit_handlers  # fan testlari limiti (to'lov cheki)

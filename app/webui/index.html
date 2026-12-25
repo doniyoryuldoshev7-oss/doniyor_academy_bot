@@ -177,12 +177,13 @@
 <script>
 "use strict";
 const tg = window.Telegram && window.Telegram.WebApp;
-/* kompyuter brauzerida Saralash: /app?sr=<12 soatlik havola> — havola manzil satridan olib tashlanadi */
+/* kompyuter brauzerida alohida Saralash sahifasi (<manzil>/saralash): kalit shu kompyuterda saqlanadi
+   (?sr=<kalit> — Mini App'dagi «💻» tugmasidan; manzil satridan darhol olib tashlanadi) */
 (function () {
   try {
     const q = new URLSearchParams(location.search), t = q.get("sr");
-    if (t) { sessionStorage.setItem("sr", t); q.delete("sr"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "")); }
-    if (!(tg && tg.initData)) window.SR_TOKEN = sessionStorage.getItem("sr") || "";
+    if (t) { localStorage.setItem("sr", t); q.delete("sr"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "")); }
+    if (!(tg && tg.initData)) window.SR_TOKEN = localStorage.getItem("sr") || "";
   } catch (e) {}
 })();
 if (tg) {
@@ -847,10 +848,43 @@ async function importScreen() {
 }
 
 /* ---------- boshlash ---------- */
-if ((!tg || !tg.initData) && window.SR_TOKEN) {
-  /* kompyuter brauzerida faqat Saralash (botdagi «💻 Kompyuter brauzerida ochish» havolasi) */
-  const srHome = () => {
+if ((!tg || !tg.initData) && (window.SR_TOKEN || location.pathname === "/saralash")) {
+  /* kompyuter brauzerida faqat Saralash */
+  document.title = "🔎 Saralash — Doniyor Academy";
+  const srLogin = (msg) => {
+    let timer = null;
+    const status = el("div", { class: "hint", style: "margin-top:10px" }, msg || "");
+    const go = async () => {
+      let r;
+      try { r = await (await fetch("/srl/new", { method: "POST" })).json(); } catch (e) { r = { error: "Internetni tekshiring." }; }
+      if (r.error) { status.textContent = "⚠️ " + r.error; return; }
+      window.open(r.url, "_blank");
+      status.textContent = "⏳ Telegram'da botga «Start» bosing — sahifa o'zi ochiladi…";
+      const t0 = Date.now();
+      clearInterval(timer);
+      timer = setInterval(async () => {
+        if (Date.now() - t0 > 10 * 60 * 1000) { clearInterval(timer); status.textContent = "Vaqt tugadi. Tugmani qayta bosing."; return; }
+        try {
+          const c = await (await fetch("/srl/check?n=" + encodeURIComponent(r.nonce))).json();
+          if (c.token) { clearInterval(timer); localStorage.setItem("sr", c.token); location.replace("/saralash"); }
+          else if (c.error || c.expired) { clearInterval(timer); status.textContent = "⚠️ " + (c.error || "Kod eskirdi. Tugmani qayta bosing."); }
+        } catch (e) {}
+      }, 2000);
+    };
+    show(el("div", { class: "card", style: "max-width:520px;margin:12vh auto 0;text-align:center;padding:26px" },
+      el("h1", {}, "🔎 Saralash"), el("div", { class: "hint", style: "margin:6px 0 16px" },
+        "Doniyor Academy — savollarni kompyuterda saralash sahifasi. Faqat adminlar kiradi."),
+      el("button", { class: "btn", onclick: go }, "📲 Telegram orqali kirish"),
+      el("div", { class: "hint", style: "margin-top:12px" }, "Tugmani bosing, Telegram'da botga «Start» bosing — shu kompyuterda 30 kun kirilgan holda turadi."),
+      status));
+  };
+  const srHome = async () => {
+    if (!window.SR_TOKEN) return srLogin();
     if (!window.OQ || !window.OQ.saralash) return setTimeout(srHome, 150);
+    try { await api("/api/sr/home"); } catch (e) {
+      localStorage.removeItem("sr"); window.SR_TOKEN = "";
+      return srLogin("Kirish muddati tugagan yoki ruxsat yo'q. Qayta kiring.");
+    }
     window.OQ.saralash(() => show(el("div", { class: "card" }, el("h2", {}, "🔎 Saralash yopildi"),
       el("div", { class: "hint" }, "Bu oynani yopsangiz bo'ladi."),
       el("button", { class: "btn", style: "margin-top:12px", onclick: srHome }, "🔎 Saralashga qaytish"))));
