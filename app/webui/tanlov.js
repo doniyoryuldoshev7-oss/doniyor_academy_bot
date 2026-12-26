@@ -109,12 +109,17 @@
           olib.length ? el("div", { class: "hint", style: "color:var(--o)" }, `Unda siz olib tashlagan ${olib.map(raqam).join(", ")}-fakt ham bor: tanlasangiz, uni Claude qayta tuzadi.`) : null)), q.kalit),
         K().btn("alt small", "▶ O'ynab ko'rish", () => namuna(f, q)));
     });
-    const boshqa = Object.keys(D.qolip).filter((k) => !f.q.some((q) => q.k === k));
+    /* egasi tanlagan hamma tur ko'rinib turadi: bu faktga tuzilmagani ham shunday kartochka, tanlansa Claude tuzadi */
+    const boshqa = Object.keys(D.qolip).filter((k) => !f.q.some((q) => q.k === k)).map((k) => {
+      const g = D.faktlar.find((x) => x.q.some((q) => q.k === k));
+      return el("div", { class: "tq-k" }, tg(el("button", { onclick: () => tanla("t:" + k) }, el("img", { src: `/app/qolip/${k}.jpg`, alt: "" }),
+        el("div", { class: "m" }, el("b", {}, NOM(k)), el("span", { class: "tag" }, "Hali tuzilmagan"), " ", el("span", { class: "tag ol" }, "Olindi"),
+          el("div", { class: "hint" }, "Tanlasangiz, Claude shu faktga tuzadi."))), "t:" + k),
+        g ? K().btn("alt small", "▶ Boshqa faktdagi namunasi", () => namuna(g, g.q.find((q) => q.k === k))) : null);
+    });
     sarlavha(i, el("h2", {}, "Qaysi interaktivlarni olamiz?"),
-      el("div", { class: "hint" }, f.q.length ? "Yoqqanlarining hammasini bosing, soni cheklanmagan. Kerak emasini qayta bosing." : "Bu faktga interaktiv taklif qilinmagan, oddiy testning o'zi yetadi."),
-      el("div", { class: "tq-g q" }, ...karta), el("div", { class: "tq-b" }, tg(K().btn("alt small", "Interaktiv kerak emas", () => tanla("")), "")),
-      boshqa.length ? el("h2", {}, "Qolgan turlar") : null, boshqa.length ? el("div", { class: "hint" }, "Bu faktga hali tuzilmagan yoki unga unchalik mos emas. Kerak bo'lsa bosing, Claude tuzadi.") : null,
-      el("div", { class: "tq-b" }, ...boshqa.map((k) => tg(K().btn("alt small", NOM(k), () => tanla("t:" + k)), "t:" + k))), past);
+      el("div", { class: "hint" }, "Hamma qoliplaringiz shu yerda. Yoqqanlarini bosing, soni cheklanmagan. Kerak emasini qayta bosing."),
+      el("div", { class: "tq-g q" }, ...karta, ...boshqa), el("div", { class: "tq-b" }, tg(K().btn("alt small", "Interaktiv kerak emas", () => tanla("")), "")), past);
     yangila();
     K().setKeys({ Enter: () => test(i), ArrowRight: () => test(i), ArrowLeft: orqa });
   }
