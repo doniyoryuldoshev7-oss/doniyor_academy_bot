@@ -70,7 +70,7 @@
     for (const k of d.kitoblar) {
       nodes.push(el("h2", { style: "margin:18px 0 4px" }, k.nom));
       for (const m of k.mavzular) nodes.push(row(m.nom, (m.qoldi ? `${m.qoldi} ta fakt ko'rilmagan · jami ${m.jami}` : `✅ Hammasi ko'rildi · jami ${m.jami}`) +
-        (!m.tanlov ? "" : m.tanlov.joylangan ? " · 🧩 Academy'ga joylangan" : ` · 🧩 qolip va test: ${m.tanlov.tanlandi} / ${m.tanlov.jami}`), () => mavzu(m.id, again, m.tanlov)));
+        (!m.tanlov ? "" : m.tanlov.joylangan ? " · 🧩 Academy'ga joylangan" : " · 🧩 savollar tayyor"), () => mavzu(m.id, again, m.tanlov)));
     }
     const inp = el("input", { type: "file", accept: ".zip,application/zip", style: "display:none", onchange: () => inp.files[0] && yukla(inp.files[0], again) });
     nodes.push(inp, el("div", { style: "margin-top:16px" }, K().btn("alt small", "📥 Fakt faylini yuklash (ZIP)", () => inp.click())));
@@ -112,7 +112,7 @@
         el("div", {}, `✅ Qoldi: ${n.q} ta`), el("div", {}, `✏️ Siz tuzatdingiz: ${n.t} ta`),
         n.k ? el("div", {}, `⏳ Claude tuzatadi: ${n.k} ta`) : null, el("div", {}, `🗑 Olib tashlandi: ${n.o} ta`),
         tanlov && OQ.tanlov ? null : el("div", { class: "hint", style: "margin-top:8px" }, "Endi natijani Claude'ga bering: quyidagi tugma ro'yxatni botga fayl qilib yuboradi, uni suhbatga tashlaysiz.")),
-      tanlov && OQ.tanlov ? btn("", `🧩 Interaktiv va test tanlash (${tanlov.tanlandi} / ${tanlov.jami})`, () => OQ.tanlov(d.id, () => home(uyga))) : null,
+      tanlov && OQ.tanlov ? btn("", tanlov.joylangan ? "🧩 Interaktiv va testlar (joylangan)" : "🧩 Interaktiv va testlarni ko'rish", () => OQ.tanlov(d.id, () => home(uyga))) : null,
       eksportBtn(d, tanlov ? "alt" : ""), btn("alt", "Faktlarni yana ko'rish", () => korsat(d, d.faktlar[0].id, back)), btn("alt", "Orqaga", back));
   }
   const eksportBtn = (d, cls) => K().btn(cls || "", "📤 Natijani botga yuborish", async () => {

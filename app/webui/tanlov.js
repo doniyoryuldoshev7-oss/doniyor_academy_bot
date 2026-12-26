@@ -1,5 +1,5 @@
-/* Veb-ilova: 📖 Faktlar → 🧩 Interaktiv va test tanlash. Har faktga: 1) bir yoki bir nechta interaktiv qolip, 2) bir yoki bir nechta A–D test;
-   oxirida murakkab testlar, keyin «Academy'ga joylash»: testlar savollar bazasiga, interaktivlar Karvon testiga tushadi.
+/* Veb-ilova: 📖 Faktlar → 🧩 Interaktiv va testlar. Har faktga interaktiv va testlar tanlab qo'yilgan holda bitta ro'yxatda chiqadi: egasi keraksiziga ❌ bosadi
+   va «Hammasini joylash» bilan tugatadi (testlar savollar bazasiga, interaktivlar Karvon testiga). «Boshqasini tanlash»: shu faktning hamma qolip va testlari.
    Har bosish darrov saqlanadi (server: webapp_tanlov.py, services/tanlov.py). Namuna haqiqiy Karvon sahifasida o'ynaladi. */
 (function () {
   "use strict";
@@ -33,10 +33,18 @@
     body.sr-wide .tq-p { bottom:0; }
     .tq-n { display:flex; flex-wrap:wrap; gap:5px; }
     .tq-n button { width:32px; height:32px; border-radius:9px; border:1.5px solid var(--line2); background:transparent; color:var(--t); font:700 13px inherit; cursor:pointer; padding:0; }
-    .tq-n .ok { background:#2fd38c33; border-color:var(--g); } .tq-n .x0 { background:#ff6b7833; border-color:var(--r); text-decoration:line-through; } .tq-n .cur { box-shadow:0 0 0 3px var(--b); }
+    .tq-n .x0 { background:#ff6b7833; border-color:var(--r); text-decoration:line-through; } .tq-n .cur { box-shadow:0 0 0 3px var(--b); }
     .tq-o { position:fixed; inset:0; z-index:60; background:var(--bg); display:flex; flex-direction:column; padding-top:env(safe-area-inset-top); }
     .tq-o div { display:flex; gap:10px; align-items:center; padding:8px 12px; } .tq-o .btn { margin:0; } .tq-o iframe { flex:1; border:0; width:100%; background:#fff; }
+    .tq-r { border:1.5px solid var(--line2); border-radius:18px; background:var(--s1); padding:14px; margin-top:14px; scroll-margin-top:12px; }
+    .tq-rf { display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:flex-start; } .tq-rf > b, .tq-rf > span { flex:1 1 300px; font-size:18px; line-height:1.4; }
+    .tq-ix { display:flex; gap:8px; flex-wrap:wrap; } .tq-ix .btn, .tq-rf .btn { margin:0; white-space:nowrap; width:auto; min-height:44px; }
+    .tq-i { border-top:1px solid var(--line2); margin-top:12px; padding-top:12px; display:grid; grid-template-columns:1fr auto; gap:10px; align-items:start; }
+    .tq-i.yoq .tq-ii { opacity:.4; text-decoration:line-through; } .tq-i strong { display:block; white-space:pre-line; line-height:1.4; }
+    .tq-iq { display:flex; gap:12px; align-items:flex-start; } .tq-iq img { width:64px; aspect-ratio:16/10; object-fit:cover; border-radius:10px; flex:none; } .tq-i .tq-ix { flex-direction:column-reverse; align-items:stretch; }
+    .tq-iv { display:flex; flex-wrap:wrap; gap:2px 18px; margin-top:6px; } .tq-iv .ok { color:var(--g); font-weight:700; } .tq-r summary { cursor:pointer; padding:6px 0; }
     @media (min-width:900px) {
+      .tq-iq img { width:96px; } .tq-iz { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; }
       body.sr-wide #app .tq-f { font-size:26px; } body.sr-wide #app .tq h2 { font-size:23px; }
       .tq-g.q { grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch; } .tq-k > button:not(.btn) { flex:1; } .tq-g.t { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .tq-t strong { font-size:18.5px; } .tq-k img, .tq-yq { aspect-ratio:16/10; }
@@ -66,26 +74,22 @@
     wait();
     try { const d = await api("/api/sr/t/mavzu/" + mid); await zanjir; D = d; kut = new Set(); } catch (e) { toast(e.message); return orqaga(); }
     back = orqaga;
-    const i = D.faktlar.findIndex((f) => !W(f).ok);
-    if (i >= 0) return qolip(i);
-    return D.tanlov.bog.ok ? yakun() : bogla();
+    royxat();
   }
 
   const press = (n, on) => n.setAttribute("aria-pressed", on ? "true" : "false");
   const raqam = (kod) => D.faktlar.findIndex((f) => f.kod === kod) + 1;
   function nav(cur) {
-    return el("div", { class: "tq-n" }, D.faktlar.map((f, k) => el("button", { class: (W(f).x ? "x0" : W(f).ok ? "ok" : "") + (k === cur ? " cur" : ""), title: f.matn, onclick: () => qolip(k) }, String(k + 1))));
+    return el("div", { class: "tq-n" }, D.faktlar.map((f, k) => el("button", { class: (W(f).x ? "x0" : "") + (k === cur ? " cur" : ""), title: f.matn, onclick: () => qolip(k) }, String(k + 1))));
   }
   const pastki = (orqa, matn, fn) => { const b = K().btn("", matn, fn); return [el("div", { class: "tq-p" }, K().btn("alt", "◀", orqa), b), b]; };
-  /* keyingi tanlanmagan fakt; qolmagan bo'lsa murakkab testlar, ular ham ko'rilgan bo'lsa navbatdagi fakt */
-  const keyingi = (i) => { const qoldi = (f) => !W(f).ok, k = D.faktlar.findIndex((f, n) => n > i && qoldi(f)), a = k < 0 ? D.faktlar.findIndex(qoldi) : k; return a >= 0 ? qolip(a) : !D.tanlov.bog.ok || i + 1 >= D.faktlar.length ? bogla() : qolip(i + 1); };
   function sarlavha(i, ...ichi) {
     const f = D.faktlar[i];
-    K().S("🧩 " + D.nom, `${D.kitob_nom} · ${D.faktlar.filter((x) => W(x).ok).length} / ${D.faktlar.length} ta fakt tanlandi`, back,
+    K().S("🧩 " + D.nom, `${D.kitob_nom} · ${i + 1} / ${D.faktlar.length}-fakt`, royxat,
       el("div", { class: "tq" }, nav(i), el("div", { class: "tq-f" }, f.matn), el("div", { class: "tq-b", style: "align-items:center;margin-top:0" },
         el("span", { class: "tag" }, `${i + 1}-fakt`), el("span", { class: "tag" }, `${f.bet}-bet`),
         K().btn("alt small", W(f).x ? "Faktni qaytarish" : "Bu fakt kerak emas", () => {
-          const w = W(f); w.x = !w.x; w.ok = w.x; saqla(f.kod); return w.x ? keyingi(i) : qolip(i);
+          const w = W(f); w.x = !w.x; saqla(f.kod); joy = f.kod; return w.x ? royxat() : qolip(i);
         })),
       f.z ? el("div", { class: "tq-w" }, "💬 " + f.z) : null,
       f.ozgargan ? el("div", { class: "tq-w" }, "Siz bu fakt matnini tuzatgansiz, testlar esa eski matnga tuzilgan. Testni diqqat bilan o'qing.") : null, ...ichi));
@@ -94,8 +98,8 @@
   /* ---------- 1: interaktiv qolip ---------- */
   function qolip(i) {
     const f = D.faktlar[i], w = W(f);
-    const orqa = () => (i ? test(i - 1) : back());
-    if (w.x) return sarlavha(i, good("Bu fakt olib tashlangan. Unga interaktiv ham, test ham tuzilmaydi."), pastki(orqa, "Keyingisi", () => keyingi(i))[0]);
+    const orqa = () => { joy = f.kod; royxat(); };
+    if (w.x) return sarlavha(i, good("Bu fakt olib tashlangan. Unga interaktiv ham, test ham tuzilmaydi."), pastki(orqa, "Ro'yxatga qaytish", orqa)[0]);
     const T = [];   /* [tugma, kalit]; kalit "" — interaktivsiz */
     const yangila = () => { T.forEach(([n, k]) => press(n, k ? w.qs.includes(k) : !w.qs.length)); b.textContent = `${w.qs.length ? w.qs.length + " ta interaktiv" : "Interaktivsiz"}, endi testlar`; };
     const tanla = (v) => { w.qs = !v ? [] : w.qs.includes(v) ? w.qs.filter((x) => x !== v) : [...w.qs, v]; saqla(f.kod); yangila(); };
@@ -135,7 +139,7 @@
     const f = D.faktlar[i], w = W(f);
     if (w.x) return qolip(i);
     const soni = () => w.ts.length + (w.oz && w.m.trim() ? 1 : 0);
-    const yoz = () => { if (!soni()) w.ok = false; saqla(f.kod); tugma(); };
+    const yoz = () => { saqla(f.kod); tugma(); };
     const ta = K().autoH(K().taField(w.m, "Testni o'zingiz yozing: savol, A) B) C) D), to'g'risining oxiriga ++. Yoki qanday bo'lishini ayting, Claude tuzadi.", 110));
     ta.style.display = w.oz ? "" : "none";
     ta.addEventListener("input", () => { w.m = ta.value; tugma(); });
@@ -144,11 +148,10 @@
     press(oz, w.oz);
     const davom = () => {
       if (w.oz && !w.m.trim()) { ta.focus(); return toast("Testingizni yozing yoki «O'zim ham yozaman»ni qayta bosing"); }
-      if (!soni()) return toast("Kamida bitta test tanlang yoki «Bu fakt kerak emas»ni bosing");
-      w.ok = true; saqla(f.kod); keyingi(i);
+      joy = f.kod; royxat();
     };
     const [past, b] = pastki(() => qolip(i), "", davom);
-    const tugma = () => { b.textContent = soni() ? `${soni()} ta test, ${(D.tanlov.bog.ok ? i + 1 < D.faktlar.length : D.faktlar.some((x, n) => n !== i && !W(x).ok)) ? "keyingi fakt" : "murakkab testlar"}` : "Kamida bitta test tanlang"; };
+    const tugma = () => { b.textContent = `${soni()} ta test, ro'yxatga qaytish`; };
     tugma();
     sarlavha(i, el("h2", {}, "Oddiy testi qanday bo'lsin?"), el("div", { class: "hint" }, "Yoqqanlarining hammasini bosing, soni cheklanmagan. Kerak emasini qayta bosing."),
       el("div", { class: "tq-g t" }, ...f.t.map((t, k) => testKarta(t, [el("b", { style: "color:var(--t)" }, tur(t.id)[0] + ". "), tur(t.id)[1], k ? null : " ", k ? null : el("span", { class: "tag active" }, "Tavsiyam")], w.ts.includes(t.id), () => {
@@ -160,49 +163,91 @@
     K().setKeys({ Enter: davom, ArrowRight: davom, ArrowLeft: () => qolip(i) });
   }
 
-  /* ---------- 3: murakkab testlar (bir nechta faktni bog'laydi) ---------- */
+  /* ---------- hamma murakkab testlar (bir nechta faktni bog'laydi) ---------- */
   function bogla() {
-    if (!D.bog.length) return yakun();
-    const B = D.tanlov.bog, oxir = D.faktlar.length - 1;
-    const orqa = () => (oxir < 0 ? back() : test(oxir));
-    const davom = () => { B.ok = true; saqla("bog"); yakun(); };
-    const [past, b] = pastki(orqa, "", davom);
-    const yangila = () => { const n = B.v.filter(Boolean).length; b.textContent = n ? `${n} ta murakkab test, davom etish` : "Murakkab testsiz davom etish"; };
+    const B = D.tanlov.bog;
+    const [past, b] = pastki(royxat, "", royxat);
+    const yangila = () => { b.textContent = `${B.v.filter(Boolean).length} ta murakkab test, ro'yxatga qaytish`; };
     yangila();
-    K().S("🧩 " + D.nom, "Murakkab testlar", back, el("div", { class: "tq" }, nav(-1),
+    K().S("🧩 " + D.nom, "Murakkab testlar", royxat, el("div", { class: "tq" },
       el("h2", {}, "Qaysilarini olamiz?"), el("div", { class: "hint" }, "Har biri bir nechta faktni birga so'raydi, imtihondagidek. Keraklilarini bosing, soni cheklanmagan."),
-      el("div", { class: "tq-g t" }, ...D.bog.map((t, k) => testKarta(t, [t.z, t.f.some((x) => D.tanlov[x] && D.tanlov[x].x) ? " Unda siz olib tashlagan fakt ham bor." : ""], B.v[k], () => { B.v[k] = B.v[k] ? 0 : 1; saqla("bog"); yangila(); return B.v[k]; }))),
+      el("div", { class: "tq-g t" }, ...D.bog.map((t, k) => testKarta(t, [t.z, ...ogoh(t.f)], B.v[k], () => { B.v[k] = B.v[k] ? 0 : 1; saqla("bog"); yangila(); return B.v[k]; }))),
       past));
-    K().setKeys({ Enter: davom, ArrowLeft: orqa });
+    K().setKeys({ Enter: royxat, ArrowLeft: royxat });
   }
 
-  /* ---------- 4: hammasi va joylash ---------- */
-  function yakun(natija) {
-    const F = D.faktlar, qoldi = F.filter((f) => !W(f).ok).length, olingan = F.filter((f) => W(f).ok && !W(f).x);
-    const testlar = olingan.reduce((n, f) => n + W(f).ts.length + (W(f).oz ? 1 : 0), 0) + D.tanlov.bog.v.filter(Boolean).length;
-    const inter = new Set(olingan.flatMap((f) => W(f).qs.filter((q) => !q.startsWith("t:")))).size;
-    const qnom = (f) => W(f).qs.map((q) => (q.startsWith("t:") ? NOM(q.slice(2)) + " (tuziladi)" : NOM(f.q.find((x) => x.kalit === q).k))).join(", ") || "Interaktivsiz";
-    const joyla = () => confirmSheet("Academy'ga joylaymizmi?", `${testlar} ta test savollar bazasiga, ${inter} ta interaktiv Karvon testiga qo'shiladi.` + (D.joylangan ? " Tanlovdan chiqargan savollaringiz testlardan olinadi, qolganlariga tegilmaydi." : ""), "Ha, joylash", async () => {
+  /* ---------- asosiy sahifa: tanlab qo'yilganlarning hammasi bitta ro'yxatda, keraksizi ❌ bilan olinadi ---------- */
+  let joy = null;     /* ro'yxatda qaysi mavzuning qayerida turilgani: ichki sahifadan qaytganda o'sha joy ochiladi */
+  const ogoh = (f) => (f.some((x) => D.tanlov[x] && D.tanlov[x].x) ? [" Unda siz olib tashlagan fakt ham bor."] : []);
+  function royxat(natija) {
+    natija = natija && natija.topic ? natija : null;
+    const F = D.faktlar, B = D.tanlov.bog;
+    const bekor = F.filter((f) => W(f).x);
+    /* bitta interaktiv bir nechta faktniki bo'lsa, birinchisining ostida bir marta chiqadi */
+    const egasi = {};
+    F.forEach((f) => { if (!W(f).x) W(f).qs.forEach((k) => { if (!k.startsWith("t:") && !egasi[k]) egasi[k] = f.kod; }); });
+    const sana = () => {
+      const o = F.filter((f) => !W(f).x);
+      const t = o.reduce((n, f) => n + W(f).ts.length + (W(f).oz && W(f).m.trim() ? 1 : 0), 0) + B.v.filter(Boolean).length;
+      const q = new Set(o.flatMap((f) => W(f).qs.filter((k) => { const y = f.q.find((z) => z.kalit === k); return y && !ogoh(y.birga).length; }))).size;
+      return [t, q];
+    };
+    const yangila = () => { const [t, q] = sana(); b.textContent = `✅ Hammasini joylash: ${t} ta test, ${q} ta interaktiv`; };
+    /* ichi, ❌ tugmasi va bosilganda qaytarish; olib tashlangani joyida qoladi, xira ko'rinadi */
+    const band = (nima, ichi, qosh, fn) => {
+      const x = K().btn("alt small", "", () => { const y = n.classList.toggle("yoq"); fn(!y); holat(); yangila(); });
+      const holat = () => { const y = n.classList.contains("yoq"); x.textContent = y ? "↩️ Qaytarish" : "❌"; x.setAttribute("aria-label", nima + (y ? "ni qaytarish" : "ni olib tashlash")); };
+      const n = el("div", { class: "tq-i" }, el("div", { class: "tq-ii" }, ...ichi), el("div", { class: "tq-ix" }, ...qosh, x));
+      holat();
+      return n;
+    };
+    const testlar = (t, tepa) => [el("div", { class: "hint" }, ...tepa), el("strong", {}, t.s), el("div", { class: "tq-iv" }, ...t.v.map((v, k) => el("span", { class: "v" + (k === t.c ? " ok" : "") }, `${H[k]}) ${v}`)))];
+    const almash = (f, joyi, kalit, tartib) => (bor) => { const w = W(f), s = new Set(w[joyi]); bor ? s.add(kalit) : s.delete(kalit); w[joyi] = tartib.filter((k) => s.has(k)); saqla(f.kod); };
+    const fakt = (f, i) => {
+      const w = W(f), qt = [...f.q.map((q) => q.kalit), ...Object.keys(D.qolip).map((k) => "t:" + k)];
+      const inter = w.qs.filter((k) => k.startsWith("t:") || egasi[k] === f.kod).map((k) => {
+        const q = f.q.find((x) => x.kalit === k), tur = q ? q.k : k.slice(2), birga = q ? q.birga.filter((x) => x !== f.kod && D.tanlov[x]) : [];
+        return band(NOM(tur), [el("div", { class: "tq-iq" }, el("img", { src: `/app/qolip/${tur}.jpg`, alt: "" }), el("div", {}, el("div", { class: "hint" }, NOM(tur) + "."),
+          el("strong", {}, q ? q.t : "Hali tuzilmagan, Claude tuzadi."),
+          birga.length ? el("div", { class: "hint" }, `${birga.map(raqam).join(", ")}-fakt bilan birga.`, ...ogoh(q.birga)) : null))],
+        q ? [K().btn("alt small", "▶ O'ynash", () => namuna(f, q))] : [],
+        (bor) => (q && birga.length ? [f, ...F.filter((x) => birga.includes(x.kod) && !W(x).x)] : [f]).forEach((x) => { if (x === f || x.q.some((y) => y.kalit === k)) almash(x, "qs", k, x === f ? qt : [...x.q.map((y) => y.kalit), ...W(x).qs.filter((y) => y.startsWith("t:"))])(bor); }));
+      });
+      const test = w.ts.map((id) => { const t = f.t.find((x) => x.id === id); return band("Test", testlar(t, [tur(id)[0] + "."]), [], almash(f, "ts", id, f.t.map((x) => x.id))); });
+      const oz = w.oz && w.m.trim() ? [band("O'z testingiz", [el("div", { class: "hint" }, "O'zingiz yozgan test."), el("strong", {}, w.m)], [], (bor) => { w.oz = bor; saqla(f.kod); })] : [];
+      const ichki = el("div", { class: "tq-iz" }, el("div", {}, ...inter), el("div", {}, ...test, ...oz));
+      return el("section", { class: "tq-r", id: "fakt" + f.kod }, el("div", { class: "tq-rf" }, el("b", {}, `${i + 1}. ${f.matn}`), el("div", { class: "tq-ix" },
+        K().btn("alt small", "✏️ Boshqasini tanlash", () => { joy = f.kod; qolip(i); }),
+        K().btn("alt small", "❌ Butun fakt", () => { w.x = true; saqla(f.kod); joy = f.kod; royxat(); }))),
+      f.ozgargan ? el("div", { class: "tq-w" }, "Siz bu fakt matnini tuzatgansiz, testlar esa eski matnga tuzilgan. Testni diqqat bilan o'qing.") : null, ichki);
+    };
+    const joyla = () => confirmSheet("Academy'ga joylaymizmi?", `${sana()[0]} ta test savollar bazasiga, ${sana()[1]} ta interaktiv Karvon testiga qo'shiladi.` + (D.joylangan ? " Olib tashlagan savollaringiz testlardan olinadi, qolganlariga tegilmaydi." : ""), "Ha, joylash", async () => {
       if (busy) return; busy = true;
       try {
         await (kut.size ? saqla([...kut][0]) : zanjir);
         if (kut.size) throw new Error("Tanlov saqlanmagan, internetni tekshiring.");
         toast("⏳ Joylanmoqda…");
-        const r = await K().post("/api/sr/t/joyla", { mavzu: D.id }); D.joylangan = true; K().ok(); yakun(r);
+        const r = await K().post("/api/sr/t/joyla", { mavzu: D.id }); D.joylangan = true; joy = null; K().ok(); royxat(r);
       } catch (e) { toast(e.message); }
       busy = false;
     });
-    const ish = qoldi ? K().btn("", `Tanlanmaganiga o'tish (${qoldi} ta)`, () => qolip(F.findIndex((f) => !W(f).ok)))
-      : !D.tanlov.bog.ok ? K().btn("", "Murakkab testlarni tanlash", bogla) : K().btn(natija ? "alt" : "", D.joylangan ? "✅ O'zgarishlarni joylash" : "✅ Academy'ga joylash", joyla);
-    K().S("🧩 " + D.nom, "Tanlovingiz", back, el("div", { class: "tq" }, nav(-1),
+    const [past, b] = pastki(back, "", joyla);
+    yangila();
+    K().S("🧩 " + D.nom, `${D.kitob_nom} · ${F.length - bekor.length} ta fakt`, back, el("div", { class: "tq" },
       natija ? good(`Joylandi: «${natija.topic}» mavzusida ${natija.test} ta test va ${natija.inter} ta interaktiv.` +
         (natija.olindi ? ` ${natija.olindi} ta savol olindi.` : "") + (natija.bor_edi ? ` ${natija.bor_edi} tasi bazada bor edi, takrorlanmadi.` : "")) : null,
       natija && natija.qoldi.length ? el("div", { class: "tq-w" }, el("b", {}, "Buni Claude tuzadi:"), ...natija.qoldi.map((x) => el("div", {}, `${raqam(x.kod)}-fakt: ${x.nima}`)),
         el("div", { class: "hint" }, "«Orqaga» qaytib, mavzuni oching va «📤 Natijani botga yuborish»ni bosing, keyin faylni Claude'ga bering.")) : null,
-      el("div", { class: "glass" }, el("div", {}, `Olingan faktlar: ${olingan.length} ta, olib tashlangan: ${F.filter((f) => W(f).x).length} ta`), el("div", {}, `Oddiy testlar: ${testlar} ta`), el("div", {}, `Interaktivlar: ${inter} ta`),
-        D.paketsiz ? el("div", { class: "hint" }, `Yana ${D.paketsiz} ta tasdiqlangan faktga qolip va test hali tayyorlanmagan.`) : null),
-      ish, K().btn("alt", "Murakkab testlarni ko'rish", bogla),
-      el("div", { style: "margin-top:14px" }, ...F.map((f, i) => K().row(`${i + 1}. ${f.matn}`, W(f).x ? "🗑 Olib tashlandi" : !W(f).ok ? "Hali tanlanmagan" : `${qnom(f)} · test: ${[...W(f).ts.map((t) => tur(t)[0].toLowerCase()), ...(W(f).oz ? ["o'zingiz yozgan"] : [])].join(", ")}`, () => qolip(i))))));
+      el("div", { class: "hint" }, "Hammasi tanlab qo'yilgan. Ko'zdan kechiring, yoqmaganiga ❌ bosing, keyin pastdagi tugma bilan joylang."),
+      D.paketsiz ? el("div", { class: "tq-w" }, `Yana ${D.paketsiz} ta tasdiqlangan faktga interaktiv va test hali tayyorlanmagan.`) : null,
+      ...F.map((f, i) => (W(f).x ? null : fakt(f, i))),
+      D.bog.length ? el("section", { class: "tq-r", id: "faktbog" }, el("div", { class: "tq-rf" }, el("b", {}, "Murakkab testlar"), el("div", { class: "tq-ix" }, K().btn("alt small", `✏️ Hammasini ko'rish (${D.bog.length} ta)`, () => { joy = "bog"; bogla(); }))),
+        el("div", { class: "tq-iz" }, ...D.bog.map((t, k) => (B.v[k] ? band("Murakkab test", testlar(t, [t.z, ...ogoh(t.f)]), [], (bor) => { B.v[k] = bor ? 1 : 0; saqla("bog"); }) : null)))) : null,
+      bekor.length ? el("details", { class: "tq-r" }, el("summary", {}, `Olib tashlangan faktlar: ${bekor.length} ta`),
+        ...bekor.map((f) => el("div", { class: "tq-rf" }, el("span", {}, `${raqam(f.kod)}. ${f.matn}`), K().btn("alt small", "↩️ Qaytarish", () => { W(f).x = false; saqla(f.kod); joy = f.kod; royxat(); })))) : null,
+      past));
+    K().setKeys({});
+    if (joy) { const g = F.slice(Math.max(0, raqam(joy) - 1)).find((f) => !W(f).x), n = document.getElementById("fakt" + (joy !== "bog" && g ? g.kod : "bog")); if (n) n.scrollIntoView({ block: "start" }); joy = null; }
   }
 
   /* ---------- interaktivni o'ynab ko'rish: Karvon sahifasi shu oynaning ichida, tekshiruv serverda ---------- */

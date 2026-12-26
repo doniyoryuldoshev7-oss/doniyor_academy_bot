@@ -10,7 +10,7 @@ uchun savollar kodga qo'shilmaydi, «📖 Faktlar» sahifasidan yuklanadi:
      "bog": [murakkab testlar (bir nechta faktni bog'laydi), xuddi shu shaklda, "z": izoh], "tanlov": oldin qilingan tanlov (ixtiyoriy)}]}
 
 Tanlov: {fakt kodi: {"qs": [qolip kaliti yoki "t:<tur>" — shu turda Claude tuzadi], "ts": [test id], "oz": o'z testi bormi, "m": o'z matni,
-"x": fakt kerak emas, "ok": tugadi}, "bog": {"v": [0/1], "ok"}}.
+"x": fakt kerak emas, "ok": joylanganda belgilanadi}, "bog": {"v": [0/1], "ok"}}.
 
 Joylash istalgancha takrorlanadi: yangi tanlangani qo'shiladi, tanlovdan chiqqani testlardan olinadi, qolganiga tegilmaydi.
 """
@@ -90,8 +90,8 @@ async def paket_saqlash(s, d: dict) -> int:
             r = FaktTanlov(mavzu_id=mv.id, tanlov="{}", joylangan="{}")
             s.add(r)
         r.paket = json.dumps({"manba": F.toza(d.get("manba"), 255), "faktlar": m["faktlar"], "bog": m.get("bog") or []}, ensure_ascii=False)
-        if r.tanlov in ("", "{}") and isinstance(m.get("tanlov"), dict):
-            r.tanlov = json.dumps(m["tanlov"], ensure_ascii=False)
+        if isinstance(m.get("tanlov"), dict):
+            r.tanlov = json.dumps({**m["tanlov"], **json.loads(r.tanlov or "{}")}, ensure_ascii=False)
     await s.commit()
     return len(d["mavzular"])
 
@@ -107,7 +107,7 @@ def _toza_w(f: dict, w) -> dict:
     ts = [x for x in tk if x in ts] if isinstance(ts, list) else tk[:1]
     m = w["m"].strip()[:MAX_MATN] if isinstance(w.get("m"), str) else ""
     oz, x = bool(w.get("oz")), bool(w.get("x"))
-    return {"qs": qs, "ts": ts, "oz": oz, "m": m, "x": x, "ok": bool(w.get("ok")) and (x or bool(ts) or (oz and bool(m)))}
+    return {"qs": qs, "ts": ts, "oz": oz, "m": m, "x": x, "ok": bool(w.get("ok"))}
 
 
 async def yukla(s, mid: int, qulf: bool = False):
@@ -244,11 +244,6 @@ async def joyla(s, mid: int) -> dict:
     if d is None:
         raise ValueError("Bu mavzuga tanlash fayli yuklanmagan.")
     mv, r, p, w, _ = d
-    kam = sum(1 for f in p["faktlar"] if not w[f["kod"]]["ok"])
-    if kam:
-        raise ValueError(f"Yana {kam} ta fakt tanlanmagan.")
-    if not w["bog"]["ok"]:
-        raise ValueError("Murakkab testlar bo'limi hali ko'rilmagan.")
     topic = await topic_top(s, mv.kitob, mv.mavzu)
     if topic is None:
         raise ValueError("Academy'da shu darslikning bu mavzusi topilmadi.")
@@ -308,6 +303,7 @@ async def joyla(s, mid: int) -> dict:
         x.data, x.faol = json.dumps({**q, "manba": p["manba"]}, ensure_ascii=False), True
     for x in eskilar.values():
         x.faol = False
+    r.tanlov = json.dumps({**json.loads(r.tanlov or "{}"), **{k: {**x, "ok": True} for k, x in w.items()}}, ensure_ascii=False)   # ko'rsatilgan holat qotiriladi
     r.joylangan, r.joylangan_at = json.dumps(joy), datetime.utcnow()
     await s.commit()
     await ks.bazani_oqi(s, majburiy=True)
@@ -319,6 +315,6 @@ def eksport_matni(p: dict, w: dict) -> str:
     out = ["", "== TANLOV =="]
     for f in p["faktlar"]:
         x = w[f["kod"]]
-        out.append(f"{f['kod']}. " + ("hali tanlanmagan" if not x["ok"] else "kerak emas" if x["x"] else
+        out.append(f"{f['kod']}. " + ("kerak emas" if x["x"] else
                    f"{', '.join(x['qs']) or 'interaktivsiz'}; test: {', '.join(x['ts']) or '-'}" + (f"\n   O'z testi: {x['m']}" if x["oz"] and x["m"] else "")))
     return "\n".join([*out, "Murakkab: " + ", ".join(str(i + 1) for i, v in enumerate(w["bog"]["v"]) if v)])

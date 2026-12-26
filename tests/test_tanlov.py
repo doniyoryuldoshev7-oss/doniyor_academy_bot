@@ -129,20 +129,20 @@ async def _go():
         d = await (await c.get(f"/api/sr/t/mavzu/{mid}", headers=A)).json()
         assert [f["kod"] for f in d["faktlar"]] == ["1", "2", "3"] and d["paketsiz"] == 1 and "savol" not in d["faktlar"][0]["q"][0]
         assert d["tanlov"]["1"] == {"qs": ["k1"], "ts": ["BI"], "oz": False, "m": "", "x": False, "ok": False}      # tavsiya belgilangan
-        assert "3 ta fakt" in (await post("t/joyla", {"mavzu": mid}, 400))["error"]
 
         async def tanla(kod, **w):
             await post("t/tanla", {"mavzu": mid, "kod": kod, "w": w})
         await tanla("1", qs=["birga"], ts=["BI", "TE", "yolg'on"], ok=True)
         await tanla("2", qs=["birga"], ts=["TE"], ok=True, oz=True, m="Shu haqda savol tuz")
-        await tanla("3", qs=["t:year", "t:kim"], ts=[], ok=True)                                             # test yo'q — tugallanmagan
+        await tanla("3", qs=["t:year", "t:kim"], ts=[])
         await post("t/tanla", {"mavzu": mid, "kod": "77", "w": {}}, 404)
-        assert "1 ta fakt" in (await post("t/joyla", {"mavzu": mid}, 400))["error"]
-        await asyncio.gather(tanla("3", qs=["t:year", "t:kim"], ts=["BI"], ok=True), tanla("bog", v=[1], ok=True))   # bir vaqtda ikki yozuv
+        await asyncio.gather(tanla("3", qs=["t:year", "t:kim"], ts=["BI"]), tanla("bog", v=[1]))   # bir vaqtda ikki yozuv
         home = await (await c.get("/api/sr/f/home", headers=A)).json()
-        assert next(m for k in home["kitoblar"] for m in k["mavzular"] if m["id"] == mid)["tanlov"] == {"jami": 3, "tanlandi": 3, "joylangan": False}
+        assert next(m for k in home["kitoblar"] for m in k["mavzular"] if m["id"] == mid)["tanlov"] == {"jami": 3, "tanlandi": 2, "joylangan": False}
 
         r = await post("t/joyla", {"mavzu": mid})
+        d = await (await c.get(f"/api/sr/t/mavzu/{mid}", headers=A)).json()
+        assert all(x["ok"] for x in d["tanlov"].values()) and d["faktlar"][0]["q"][0]["t"] == "To'ldiring"      # joylanganda hammasi tugagan
         assert (r["test"], r["qoshildi"], r["bor_edi"], r["inter"], r["olindi"]) == (5, 4, 1, 1, 0)
         assert [x["kod"] for x in r["qoldi"]] == ["2", "3"]
         q = await faol()
