@@ -27,7 +27,7 @@ def test_togri_javob_tan_olinadi_va_sirlar_yashirin():
             if q["k"] == "year":
                 assert h["range"][0] <= q["c"] <= h["range"][1]
             elif h and "cut" in h:
-                assert not set(h["cut"]) & set(q["c"])
+                assert not set(h["cut"]) & {q["c"]} if q["k"] == "kim" else q["c"][0] not in h["cut"] if q["k"] == "soat" else not set(h["cut"]) & set(q["c"])
 
 
 def test_yozma_javob_va_yil():
@@ -47,6 +47,19 @@ def test_xato_savol_tushib_qoladi():
     good = {"id": 1, "k": "pick", "t": "?", "txt": ["a", "b"], "sel": [["x", "y"]], "c": [1], "mavzu": "7-ozb/1"}
     assert ks.xato(good, set()) is None
     assert ks.xato({**good, "c": [2]}, set()) and ks.xato({**good, "txt": ["a"]}, set()) and ks.xato({**good, "k": "yangi"}, set())
+
+
+def test_yangi_turlar():
+    by = {q["k"]: ks.build(q) for q in HAMMASI if q["k"] in ("kim", "guvohnoma", "soat", "nom")}
+    assert len(by) == 4
+    bad = {"kim": ["1", True, 4, -1, [1]], "guvohnoma": [[1, 0], [1, 0, 3], 1, None], "soat": [[0, 0], [13, 0], [8, 3], [8], 8],
+           "nom": [[3], [3, 3], [3, 4], "3,1"]}
+    wrong = {"kim": 0, "guvohnoma": [0, 0, 2], "soat": [8, 1], "nom": [1, 3]}
+    for k, it in by.items():
+        assert all(ks.clean(it, v) is None for v in bad[k]), k
+        assert ks.clean(it, wrong[k]) == wrong[k] and not ks.judge(it, wrong[k])[0], k
+        assert ks.half(it), k
+    assert ks.xato({**next(q for q in HAMMASI if q["k"] == "soat"), "c": [0, 0]}, set())
 
 
 async def _scenario():
@@ -124,7 +137,7 @@ async def _scenario():
 @pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL yo'q")
 def test_interaktiv_seans():
     r = asyncio.run(_scenario())
-    assert r["counts"] == [2, 2, 6, 4, 0] and r["topic"]["inter"] == 6
+    assert r["counts"] == [7, 2, 6, 4, 0] and r["topic"]["inter"] == 6
     assert r["kinds"] == ["open", "open", "pick", "pick", "suhbat", "year"]
     assert r["early"] == 400 and r["no_again"] == 400 and r["skip"] == 400
     assert r["steps"] == [False, True, True, True] and r["locked"] is False      # birinchi javob o'zgarmaydi

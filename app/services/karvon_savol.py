@@ -4,8 +4,10 @@ Joylashuvi: app/services/karvon_savol.py, savollar: app/assets/karvon/*.json (bi
 Savol raqami (`id`) hech qachon o'zgarmaydi va qayta ishlatilmaydi: o'quvchining javoblari shu raqam bilan saqlanadi.
 Seansda va API'da u manfiy (−id), shuning uchun bankdagi A–D savollar raqami bilan aralashmaydi.
 
-Turlari (k): year, open, pick, text, place, suhbat, seq, match, multi. Umumiy maydonlar: t — savol, c — javob,
-clue — dalil, e — izoh, p — bet, mavzu — «7-ozb/3». Faylda xato savol bo'lsa, faqat o'sha savol tushib qoladi.
+Turlari (k): year, open, pick, text, place, suhbat, seq, match, multi, kim (o'ramni egasiga berish), guvohnoma,
+soat (asr va uning qismi), nom (xaritadagi hududga nom qo'yish). Umumiy maydonlar: t — savol, c — javob,
+clue — dalil, e — izoh, p — bet, mavzu — «7-ozb/3». O'chirilgan raqamlar: 70002.
+Faylda xato savol bo'lsa, faqat o'sha savol tushib qoladi.
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 PAPKA = Path(__file__).resolve().parent.parent / "assets" / "karvon"
 YEAR_FARQ = 10
-_PUBLIC = ("t", "items", "right", "txt", "bank", "sel", "f", "lo", "hi", "short", "dots", "n")
+_PUBLIC = ("t", "items", "right", "txt", "bank", "sel", "f", "lo", "hi", "short", "dots", "n", "tok", "pic", "pts", "yozuv")
 
 
 def _ints(v, n: int | None = None, top: int | None = None) -> bool:
@@ -46,6 +48,12 @@ def xato(q: dict, shaharlar) -> str | None:
             and all(x < len(s["o"]) for x, s in zip(c, q["steps"])) and all(s["y"] and s["x"] for s in q["steps"][1:]),
             "seq": lambda: sorted(c) == list(range(len(q["items"]))) and len(c) > 2,
             "match": lambda: _ints(c, len(q["items"]), len(q["right"])) and len(set(c)) == len(c),
+            "kim": lambda: type(c) is int and 0 <= c < len(q["items"]) == len(q["pic"]) and len(q["items"]) > 2 and q["tok"],
+            "guvohnoma": lambda: len(q["f"]) == len(q["sel"]) and q["pic"]
+            and _ints(c, len(q["sel"])) and all(x < len(s) for x, s in zip(c, q["sel"])),
+            "soat": lambda: _ints(c, 2) and 1 <= c[0] <= 12 and c[1] < len(q["sel"]),
+            "nom": lambda: _ints(c, len(q["pts"]), len(q["items"])) and len(set(c)) == len(c)
+            and all(len(p) == 2 and 0 <= p[0] <= 1000 and 0 <= p[1] <= 634 for p in q["pts"]),
             "multi": lambda: _ints(c, None, len(q["items"])) and c == sorted(set(c)) and c,
         }[k]()
     except (KeyError, TypeError, IndexError) as e:
@@ -136,14 +144,18 @@ def clean(it: dict, value):
     if k == "open":
         good = isinstance(value, list) and len(value) == len(q["f"]) and all(isinstance(x, str) and x.strip() for x in value)
         return [x.strip()[:100] for x in value] if good else None
-    if k == "pick":
+    if k == "kim":
+        return value if type(value) is int and 0 <= value < len(q["items"]) else None
+    if k == "soat":
+        return value if _ints(value, 2) and 1 <= value[0] <= 12 and value[1] < len(q["sel"]) else None
+    if k in ("pick", "guvohnoma"):
         return value if _ints(value, len(q["sel"])) and all(x < len(s) for x, s in zip(value, q["sel"])) else None
     if k == "multi":
         return sorted(value) if value and _ints(value, None, len(q["items"])) and len(set(value)) == len(value) else None
     if k == "suhbat":
         return value if _ints(value, q["n"]) else None
     n, top = {"text": lambda: (len(q["txt"]) - 1, len(q["bank"])), "place": lambda: (len(q["items"]), len(q["dots"])),
-              "seq": lambda: (len(q["items"]),) * 2, "match": lambda: (len(q["items"]), len(q["right"]))}[k]()
+              "nom": lambda: (len(q["pts"]), len(q["items"])), "seq": lambda: (len(q["items"]),) * 2, "match": lambda: (len(q["items"]), len(q["right"]))}[k]()
     return value if _ints(value, n, top) and len(set(value)) == n else None
 
 
@@ -161,7 +173,7 @@ def judge(it: dict, v) -> tuple[bool, list[bool] | None]:
 
 
 def half(it: dict, rnd=random) -> dict | None:
-    """50/50: yil — oraliq qisqaradi, hukmlar — xatolar kamayadi, qolganlari — yarmi joylanadi."""
+    """50/50: yil — oraliq qisqaradi, hukmlar, olimlar va soat — xatolar kamayadi, qolganlari — yarmi joylanadi."""
     q, k, c = it["v"], it["v"]["k"], it["c"]
     if k == "suhbat":
         return None
@@ -169,6 +181,11 @@ def half(it: dict, rnd=random) -> dict | None:
         w = max(40, (q["hi"] - q["lo"]) // 4)
         lo = max(q["lo"], c - rnd.randint(w // 5, w - w // 5))
         return {"range": [lo, min(q["hi"], lo + w)]}
+    if k == "kim":
+        wrong = [i for i in range(len(q["items"])) if i != c]
+        return {"cut": sorted(rnd.sample(wrong, len(q["items"]) // 2))}
+    if k == "soat":
+        return {"cut": sorted(rnd.sample([i for i in range(1, 13) if i != c[0]], 6))}
     if k == "multi":
         wrong = [i for i in range(len(q["items"])) if i not in c]
         return {"cut": sorted(rnd.sample(wrong, (len(wrong) + 1) // 2))} if wrong else None
