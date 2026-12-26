@@ -39,7 +39,7 @@ async def api_mavzu(request):
     for f in p["faktlar"]:
         x = fakt[f["kod"]]
         faktlar.append({"kod": f["kod"], "bet": x.bet, "matn": F.amaldagi(x), "ozgargan": F.toza(f["matn"]) != F.amaldagi(x), "z": f.get("z") or "",
-                        "q": [{"kalit": q["kalit"], "k": q["savol"]["k"], "s": q.get("s") or "", "birga": q.get("birga") or []} for q in f["q"]],
+                        "q": [{"kalit": q["kalit"], "k": q["savol"]["k"], "t": q["savol"]["t"], "s": q.get("s") or "", "birga": q.get("birga") or []} for q in f["q"]],
                         "t": [{k: t[k] for k in ("id", "s", "v", "c")} for t in f["t"]]})
     return web.json_response({
         "id": mid, "nom": mv.nom, "kitob_nom": mv.kitob_nom, "faktlar": faktlar, "tur": T.TUR, "qolip": T.QOLIP, "tanlov": w,
