@@ -1,7 +1,7 @@
 /* Karvon testi (<manzil>/test): brauzerda ochiladigan test sahifasi.
    To'g'ri javob serverda: sahifa uni faqat javob berilgandan keyin (imtihon rejimida test tugagach) oladi.
    Savol turlari: one (ro'yxat, darvozalar, yillar chizig'i yoki xarita), multi (hukmlar), seq, match,
-   year, text, pick, open, place, suhbat, kim, guvohnoma, soat, nom. window.KV_DEMO bo'lsa, server o'rniga namuna ishlaydi. */
+   year, text, pick, open, place, suhbat, guvohnoma, nom, tosh. window.KV_DEMO bo'lsa, server o'rniga namuna ishlaydi. */
 (function () {
   "use strict";
   const DEMO = window.KV_DEMO, M = window.MANZARA, ODAM = window.ODAM;
@@ -182,11 +182,10 @@
     if (!s) { clearInterval(clock); toast("Vaqt tugadi."); once(finish); }
   }
   const Qn = () => S.questions[i], H = () => S.h[Qn().id] || {};
-  const slotty = (k) => k === "seq" || k === "match" || k === "text";
-  const pool = (q) => (q.k === "seq" ? q.items : q.k === "match" ? q.right : q.bank);
+  const slotty = (k) => ["seq", "match", "text", "tosh"].includes(k);
+  const pool = (q) => (q.k === "seq" ? q.items : q.k === "match" ? q.right : q.k === "tosh" ? q.harf : q.bank);
   const onMap = (q) => q.k === "place" || q.k === "nom";
-  const ROM = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
-  const slotN = (q) => (q.k === "text" ? q.txt.length - 1 : q.items.length);
+  const slotN = (q) => (q.k === "text" ? q.txt.length - 1 : q.k === "tosh" ? q.n.reduce((a, b) => a + b, 0) : q.items.length);
   const letters = (q) => { const e = ["A", "B", "C", "D"]; return e.some((l) => (q.o[l] || "").trim()) ? e.filter((l) => (q.o[l] || "").trim()) : e; };
   function look(q) {   /* bitta javobli savolning ko'rinishi */
     if (q.pins && MAP) return "pins";
@@ -197,11 +196,11 @@
     return t.every((x) => x.length <= 34) ? "doors" : "list";
   }
   const isTF = (q) => q.k === "multi" && /hukm|fikr|ma[‘’'ʼ`]?lumot|to[‘’'ʻ`]g[‘’'ʻ`]ri/i.test(q.t);
-  const fresh = (q) => Object.assign({ v: q.k === "multi" ? [] : slotty(q.k) ? Array(slotN(q)).fill(null) : q.k === "place" ? q.items.map(() => null) : q.k === "nom" ? q.pts.map(() => null) : q.k === "soat" ? [null, null] : q.k === "pick" || q.k === "guvohnoma" ? q.sel.map(() => null) : q.k === "open" ? q.f.map(() => "") : q.k === "year" ? q.lo : q.k === "suhbat" ? [] : null,
+  const fresh = (q) => Object.assign({ v: q.k === "multi" ? [] : slotty(q.k) ? Array(slotN(q)).fill(null) : q.k === "place" ? q.items.map(() => null) : q.k === "nom" ? q.pts.map(() => null) : q.k === "pick" || q.k === "guvohnoma" ? q.sel.map(() => null) : q.k === "open" ? q.f.map(() => "") : q.k === "year" ? q.lo : q.k === "suhbat" ? [] : null,
     tf: q.k === "multi" ? q.items.map(() => null) : null, sel: null, sure: false, done: false, offer: false, log: [] }, S.d[q.id]);
   function ready(q) {
     const v = C.v;
-    if (q.k === "one" || q.k === "kim") return v != null;
+    if (q.k === "one") return v != null;
     if (q.k === "year") return v !== ((H().half || {}).range || [q.lo])[0];   /* chiziq hali surilmagan */
     if (q.k === "multi") return isTF(q) ? C.tf.every((x) => x !== null) && v.length > 0 : v.length > 0;
     if (q.k === "open") return v.every((x) => x.trim());
@@ -211,16 +210,15 @@
   function applyHelp(q) {
     const h = H().half; if (!h) return;
     if (h.cut) {
-      if ((q.k === "one" || q.k === "kim") && h.cut.includes(C.v)) C.v = null;
-      if (q.k === "soat" && h.cut.includes(C.v[0])) C.v[0] = null;
+      if (q.k === "one" && h.cut.includes(C.v)) C.v = null;
       if (q.k === "multi") { C.v = C.v.filter((x) => !h.cut.includes(x)); h.cut.forEach((x) => (C.tf[x] = false)); }
     }
     if (h.range) C.v = Math.max(h.range[0], Math.min(h.range[1], C.v));
     if (h.lock) { C.v = C.v.map((x, k) => (k < h.lock.length ? h.lock[k] : q.k === "pick" || q.k === "guvohnoma" || q.k === "open" ? x : h.lock.includes(x) ? null : x)); }
   }
   const locked = (k) => { const h = H().half; return !!(h && h.lock && k < h.lock.length); };
-  const KIND = { one: "Bitta javob", multi: "Bir nechta javob", seq: "Ketma-ketlik", match: "Moslashtirish", year: "Yilni chamalash", text: "So'zlarni joyiga qo'yish", pick: "Matn ichida tanlash", open: "Qisqa javob", place: "Sudrab joyiga qo'yish", suhbat: "Suhbat sahnasi", kim: "O'ramni egasiga berish", guvohnoma: "Guvohnoma", soat: "Asrlar soati", nom: "Xaritaga nom qo'yish" };
-  const HALF = { one: "ikkita xato ketadi", multi: "xatolar kamayadi", seq: "boshi joylanadi", match: "yarmi ulanadi", year: "oraliq qisqaradi", text: "yarmi to'ladi", pick: "yarmi tanlanadi", open: "biri ochiladi", place: "yarmi joylanadi", suhbat: "", kim: "ikkita xato ketadi", guvohnoma: "bir satr to'ladi", soat: "olti asr ketadi", nom: "bittasi qo'yiladi" };
+  const KIND = { one: "Bitta javob", multi: "Bir nechta javob", seq: "Ketma-ketlik", match: "Moslashtirish", year: "Yilni chamalash", text: "So'zlarni joyiga qo'yish", pick: "Matn ichida tanlash", open: "Qisqa javob", place: "Sudrab joyiga qo'yish", suhbat: "Suhbat sahnasi", guvohnoma: "Guvohnoma", nom: "Xaritaga nom qo'yish", tosh: "Toshga o'yish" };
+  const HALF = { one: "ikkita xato ketadi", multi: "xatolar kamayadi", seq: "boshi joylanadi", match: "yarmi ulanadi", year: "oraliq qisqaradi", text: "yarmi to'ladi", pick: "yarmi tanlanadi", open: "biri ochiladi", place: "yarmi joylanadi", suhbat: "", guvohnoma: "bir satr to'ladi", nom: "bittasi qo'yiladi", tosh: "yarmi o'yiladi" };
 
   const mark = (D, ok) => (D ? (ok ? "good" : "bad") : "");
   function slot(q, k) {
@@ -234,22 +232,14 @@
   const FACE = { amaldor: ["#2b6cb0", "#c98a5e", "#fff", 0], karvonboshi: ["#8a5200", "#b97a4e", "#e39a1d", 0], podsho: ["#0f8f98", "#c98a5e", "#ffd23f", 1] };
   const face = (n) => { const [a, b, c, crown] = FACE[n] || FACE.amaldor; return `<svg viewBox="0 0 76 88" aria-hidden="true"><path d="M4 88 Q6 58 38 56 Q70 58 72 88Z" fill="${a}"/><path d="M30 58 L38 74 L46 58Z" fill="#fff4dc"/><rect x="31" y="46" width="14" height="14" fill="${b}"/><ellipse cx="38" cy="36" rx="16" ry="18" fill="${b}"/><path d="M23 40 Q26 62 38 62 Q50 62 53 40 Q48 50 38 48 Q28 50 23 40Z" fill="#33221a"/><circle cx="32" cy="35" r="2" fill="#1c100a"/><circle cx="44" cy="35" r="2" fill="#1c100a"/>${crown ? `<path d="M20 26 L18 6 L28 15 L38 2 L48 15 L58 6 L56 26 Q38 20 20 26Z" fill="${c}"/><circle cx="38" cy="16" r="3.4" fill="#c62f3e"/>` : `<path d="M18 27 Q16 8 38 7 Q60 8 58 27 Q38 19 18 27Z" fill="${c}"/><path d="M19 25 Q38 14 57 21" stroke="#0002" stroke-width="3" fill="none"/>`}</svg>`; };
 
-  /* asrlar soati: v = [asr, asrning qismi] */
-  const asr = (q, v) => (v[0] ? `${ROM[v[0]]} asr${v[1] === null ? "" : " " + q.sel[v[1]]}` : "Milni asrga suring");
-  function clockHTML(q, cut) {
-    const D = C.r, P = (n, r) => { const a = (n * 30 - 90) * Math.PI / 180; return [150 + r * Math.cos(a), 150 + r * Math.sin(a)]; };
-    return `<div class="soat"><svg viewBox="0 0 300 300" id="sz" ${C.done ? "" : `tabindex="0" role="slider" aria-label="Asr" aria-valuemin="1" aria-valuemax="12" aria-valuenow="${C.v[0] || 12}" aria-valuetext="${esc(asr(q, C.v))}"`}><circle class="rim" cx="150" cy="150" r="147"/><circle class="face" cx="150" cy="150" r="134"/>` +
-      ROM.slice(1).map((t, k) => { const n = k + 1, [x, y] = P(n, 108); return `<text data-n="${n}" class="${cut.includes(n) ? "cut" : ""} ${D && D.c[0] === n ? "good" : C.v[0] === n ? "on" : ""}" x="${x}" y="${y + 8}">${t}</text>`; }).join("") +
-      `<g id="mil" style="transform:rotate(${(C.v[0] || 12) * 30}deg)"><path d="M143 164 L150 78 L157 164Z"/><circle cx="150" cy="78" r="8"/></g><circle class="rim" cx="150" cy="150" r="11"/></svg><p id="asr" aria-live="polite">${esc(asr(q, C.v))}</p></div>` +
-      `<div class="qism">${q.sel.map((t, k) => `<button data-qi="${k}" aria-pressed="${C.v[1] === k}" class="${D ? (D.c[1] === k ? "good" : C.v[1] === k ? "bad" : "") : ""}" ${C.done ? "disabled" : ""}>${esc(t)}</button>`).join("")}</div>` + (D && !D.ok ? `<div class="box good"><b>To'g'risi: ${esc(asr(q, D.c))}</b></div>` : "");
-  }
-
   function body(q) {
     const D = C.r, h = H().half || {}, cut = h.cut || [];
-    if (q.k === "kim") return `<div class="kim4">${q.items.map((t, k) => `<button class="kim ${cut.includes(k) ? "cut" : ""} ${D ? (D.c === k ? "good" : C.v === k ? "bad" : "") : ""}" data-kim="${k}" aria-pressed="${C.v === k}" ${C.done ? "disabled" : ""}>${ODAM(...q.pic[k])}<b>${esc(t)}</b><span>${C.v === k ? esc(q.tok) : ""}</span></button>`).join("")}</div>` +
-      (C.done ? "" : `<div class="bank oram"><button class="chip" data-or="1">${esc(q.tok)}</button><span>O'ramni olimga sudrang yoki olimni bosing.</span></div>`);
     if (q.k === "guvohnoma") return `<div class="guv"><div class="surat">${ODAM(...q.pic)}</div><div>${q.f.map((t, k) => `<div class="satr" role="group" aria-label="${esc(t)}"><b>${esc(t)}</b><div>${q.sel[k].map((x, n) => `<button data-g="${k}-${n}" aria-pressed="${C.v[k] === n}" class="${D ? (D.c[k] === n ? "good" : C.v[k] === n ? "bad" : "") : ""}" ${C.done || locked(k) ? "disabled" : ""}>${esc(x)}</button>`).join("")}</div></div>`).join("")}</div></div>`;
-    if (q.k === "soat") return clockHTML(q, cut);
+    if (q.k === "tosh") {
+      let k = 0;   /* D.c — to'g'ri harflar; bir xil harfning qaysi biri qo'yilgani muhim emas */
+      return `<div class="tosh">${q.n.map((n) => `<div style="--n:${n}">${Array.from({ length: n }, () => { const j = k++, v = C.v[j]; return `<button class="slot ${v !== null ? "full" : ""} ${C.sel === "s" + j ? "sel" : ""} ${mark(D, D && D.c[j] === q.harf[v])}" data-s="${j}" ${C.done || locked(j) ? "disabled" : ""} aria-label="${j + 1}-harf">${v !== null ? esc(q.harf[v]) : ""}</button>`; }).join("")}</div>`).join("")}</div>` +
+        (D && !D.ok ? `<div class="box good"><b>To'g'risi: ${esc(answer(q, D.c))}</b></div>` : "") + (C.done ? "" : `<p class="ends">Harflarni tartib bilan bosing. Qaytarish uchun toshdagi harfni bosing.</p>`) + bankHTML(q, q.harf);
+    }
     if (q.k === "nom") return C.done ? `<div class="list">${D.c.map((x, k) => `<div class="opt ${mark(D, x === C.v[k])}"><b>${k + 1}</b><span>${esc(q.items[C.v[k]])}${x === C.v[k] ? "" : `. To'g'risi: ${esc(q.items[x])}`}</span></div>`).join("")}</div>` : `<p>Nomni xaritadagi raqamli joyga sudrang. Telefonda: nomni, keyin joyni bosing. Qaytarish uchun joyning ustiga bosing.</p>` + bankHTML(q, q.items);
     if (q.k === "one") {
       const L = letters(q), lk = look(q), cls = (l) => `${cut.includes(l) ? "cut" : ""} ${D ? (D.c === l ? "good" : C.v === l ? "bad" : "") : ""}`;
@@ -377,29 +367,11 @@
     each("[data-p]", (s) => (s.onchange = () => { C.v[s.dataset.p] = s.value === "" ? null : +s.value; $("ck").disabled = !ready(q); quiet(); }));
     each("[data-b]", (b) => (b.onclick = () => { C.v[b.dataset.b] = null; touch(); draw(); }));
     each("[data-d]", (b) => (b.onclick = () => step(q, +b.dataset.d)));
-    each("[data-kim]", (b) => (b.onclick = () => { C.v = +b.dataset.kim; touch(); draw(); }));
     each("[data-g]", (b) => (b.onclick = () => { const [k, n] = b.dataset.g.split("-"); C.v[+k] = +n; touch(); draw(); }));
-    each("[data-qi]", (b) => (b.onclick = () => { C.v[1] = +b.dataset.qi; touch(); draw(); }));
-    if ($("sz")) spin(q, $("sz"));
     if ($("yr")) $("yr").oninput = (e) => { C.v = +e.target.value; $("yy").textContent = C.v; $("ck").disabled = !ready(q); quiet(); };
     each(".slot", (b) => (b.onclick = () => { const k = +b.dataset.s; if (C.v[k] != null) C.v[k] = null; else C.sel = C.sel === "s" + k ? null : "s" + k; touch(); draw(); }));
     each(".chip", (b) => drag(q, b));
     if ($("tfc")) swipe(q, $("tfc"));
-  }
-  /* soat mili: barmoq bilan aylantirish, raqamni bosish yoki strelka tugmalari */
-  function spin(q, z) {
-    const cut = (H().half || {}).cut || []; let on = false;
-    const set = (n) => {
-      if (cut.includes(n) || n === C.v[0]) return;
-      C.v[0] = n; $("mil").style.transform = `rotate(${n * 30}deg)`; $("asr").textContent = asr(q, C.v); $("ck").disabled = !ready(q);
-      z.setAttribute("aria-valuenow", n); z.setAttribute("aria-valuetext", asr(q, C.v));
-      z.querySelectorAll("[data-n]").forEach((t) => t.classList.toggle("on", +t.dataset.n === n)); quiet();
-    };
-    const at = (e) => { const r = z.getBoundingClientRect(), a = Math.atan2(e.clientX - r.left - r.width / 2, r.top + r.height / 2 - e.clientY) * 180 / Math.PI; set((Math.round(a / 30) + 12) % 12 || 12); };
-    z.onpointerdown = (e) => { on = true; z.setPointerCapture(e.pointerId); at(e); };
-    z.onpointermove = (e) => on && at(e);
-    z.onpointerup = z.onpointercancel = () => (on = false);
-    z.onkeydown = (e) => { const d = { ArrowLeft: 11, ArrowDown: 11, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (!d) return; e.preventDefault(); let n = C.v[0] || 12; do n = (n + d) % 12 || 12; while (cut.includes(n)); set(n); };
   }
   function tf(q, n, yes) { if (n < 0) return; C.tf[n] = yes; C.v = q.items.map((_, k) => k).filter((k) => C.tf[k]); beep([[yes ? 620 : 380, 0, .08]]); touch(); draw(); }
   function swipe(q, e) {
@@ -409,7 +381,7 @@
     e.onpointerup = e.onpointercancel = (v) => { const go = v.type === "pointerup" && Math.abs(dx) > 70; const y = dx > 0; x0 = null; dx = 0; if (go) tf(q, C.tf.indexOf(null), y); else { e.style.transform = ""; e.style.background = ""; } };
   }
   function drag(q, b) {
-    const id = +b.dataset.c, one = b.dataset.or; let g = null, p = null, moved = false;
+    const id = +b.dataset.c; let g = null, p = null, moved = false;
     b.onpointerdown = (e) => { p = [e.clientX, e.clientY]; moved = false; b.setPointerCapture(e.pointerId); };
     b.onpointermove = (e) => {
       if (!p) return;
@@ -419,12 +391,11 @@
     const end = (e) => {
       p = null; if (!g) return; g.remove(); g = null; b.style.opacity = "";
       const t = e.type === "pointerup" && document.elementFromPoint(e.clientX, e.clientY); if (!t) return;
-      const s = t.closest(one ? ".kim" : onMap(q) ? ".hit" : ".slot");
-      if (s && one) { if (!s.classList.contains("cut")) { C.v = +s.dataset.kim; touch(); draw(); } return; }
+      const s = t.closest(onMap(q) ? ".hit" : ".slot");
       if (s && !s.disabled) { put(q, id, +(onMap(q) ? s.dataset.m : s.dataset.s)); touch(); draw(); }
     };
     b.onpointerup = end; b.onpointercancel = end;
-    b.onclick = () => { if (moved || one) return; if (q.k === "place" || (q.k === "nom" && typeof C.sel !== "string")) C.sel = C.sel === id ? null : id; else put(q, id, typeof C.sel === "string" ? +C.sel.slice(1) : null); touch(); draw(); };
+    b.onclick = () => { if (moved) return; if (q.k === "place" || (q.k === "nom" && typeof C.sel !== "string")) C.sel = C.sel === id ? null : id; else put(q, id, typeof C.sel === "string" ? +C.sel.slice(1) : null); touch(); draw(); };
   }
   const step = (q, k) => once(async () => {
     const r = await api("/api/kv/step", { sid: S.sid, qid: q.id, step: C.v.length, v: k }), now = C.step || q.first;
@@ -492,9 +463,8 @@
     if (q.k === "match") return c.map((x, k) => `${q.items[k]} — ${q.right[x]}`).join("; ");
     if (q.k === "text") return c.map((x) => q.bank[x]).join(", ");
     if (q.k === "pick") return c.map((x, k) => q.sel[k][x]).join(", ");
-    if (q.k === "kim") return q.items[c];
     if (q.k === "guvohnoma") return c.map((x, k) => `${q.f[k]}: ${q.sel[k][x]}`).join("; ");
-    if (q.k === "soat") return asr(q, c);
+    if (q.k === "tosh") { let k = 0; return q.n.map((n) => c.slice(k, (k += n)).join("")).join(" "); }
     if (q.k === "nom") return c.map((x, k) => `${k + 1}. ${q.items[x]}`).join("; ");
     if (q.k === "place") return c.map((x, k) => `${q.items[k]} — ${q.dots[x]}`).join("; ");
     return Array.isArray(c) ? c.join("; ") : String(c);
@@ -507,7 +477,7 @@
     if (e.key === "Enter" && !btn) { e.preventDefault(); C.done ? next() : check(); }
     if (typing || C.done || e.ctrlKey || e.metaKey || e.altKey) return;
     if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && $("tfc")) { e.preventDefault(); return tf(Qn(), C.tf.indexOf(null), e.key === "ArrowRight"); }
-    const L = e.key.length === 1 ? e.key.toUpperCase() : "", b = /[1-8]/.test(L) ? $("q").querySelectorAll("[data-o],[data-mu],[data-d],[data-kim]")[+L - 1] : /[A-D]/.test(L) ? $("q").querySelector(`[data-o="${L}"]`) : null;
+    const L = e.key.length === 1 ? e.key.toUpperCase() : "", b = /[1-8]/.test(L) ? $("q").querySelectorAll("[data-o],[data-mu],[data-d]")[+L - 1] : /[A-D]/.test(L) ? $("q").querySelector(`[data-o="${L}"]`) : null;
     if (b && !b.classList.contains("cut")) b.click();
   });
   let rz = 0; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { const k = $("view") && $("view").dataset.k; if (k === "map" && S && C) { const h = $("view").querySelector(".hud").innerHTML; drawMap(Qn()); $("view").querySelector(".hud").innerHTML = h; } else if (k === "end" && END) END(); }, 150); });

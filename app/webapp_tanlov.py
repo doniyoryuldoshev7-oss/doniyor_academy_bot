@@ -42,7 +42,7 @@ async def api_mavzu(request):
                         "q": [{"kalit": q["kalit"], "k": q["savol"]["k"], "s": q.get("s") or "", "birga": q.get("birga") or []} for q in f["q"]],
                         "t": [{k: t[k] for k in ("id", "s", "v", "c")} for t in f["t"]]})
     return web.json_response({
-        "id": mid, "nom": mv.nom, "kitob_nom": mv.kitob_nom, "faktlar": faktlar, "tur": T.TUR, "tanlov": w,
+        "id": mid, "nom": mv.nom, "kitob_nom": mv.kitob_nom, "faktlar": faktlar, "tur": T.TUR, "qolip": T.QOLIP, "tanlov": w,
         "bog": [{**{k: t[k] for k in ("s", "v", "c")}, "z": t.get("z") or "", "f": t.get("f") or []} for t in p["bog"]],
         "joylangan": r.joylangan_at is not None, "paketsiz": len(fakt) - len(faktlar)})
 

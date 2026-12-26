@@ -27,7 +27,7 @@ def test_togri_javob_tan_olinadi_va_sirlar_yashirin():
             if q["k"] == "year":
                 assert h["range"][0] <= q["c"] <= h["range"][1]
             elif h and "cut" in h:
-                assert not set(h["cut"]) & {q["c"]} if q["k"] == "kim" else q["c"][0] not in h["cut"] if q["k"] == "soat" else not set(h["cut"]) & set(q["c"])
+                assert not set(h["cut"]) & set(q["c"])
 
 
 def test_yozma_javob_va_yil():
@@ -50,35 +50,39 @@ def test_xato_savol_tushib_qoladi():
 
 
 def test_yangi_turlar():
-    by = {q["k"]: ks.build(q) for q in HAMMASI if q["k"] in ("kim", "guvohnoma", "soat", "nom")}
-    assert len(by) == 4
-    bad = {"kim": ["1", True, 4, -1, [1]], "guvohnoma": [[1, 0], [1, 0, 3], 1, None], "soat": [[0, 0], [13, 0], [8, 3], [8], 8],
-           "nom": [[3], [3, 3], [3, 4], "3,1"]}
-    wrong = {"kim": 0, "guvohnoma": [0, 0, 2], "soat": [8, 1], "nom": [1, 3]}
+    tosh = {"id": 9, "mavzu": "7-ozb/1", "manba": "m", "k": "tosh", "t": "?", "n": [2, 3], "harf": ["A", "SH", "O‘", "A", "N", "K"], "c": ["O‘", "A", "SH", "A", "N"]}
+    assert ks.xato(tosh, set()) is None
+    assert ks.xato({**tosh, "n": [2, 2]}, set()) and ks.xato({**tosh, "c": ["O‘", "O‘", "SH", "A", "N"]}, set())
+    by = {q["k"]: ks.build(q) for q in [*HAMMASI, tosh] if q["k"] in ("guvohnoma", "nom", "tosh")}
+    assert len(by) == 3
+    bad = {"guvohnoma": [[1, 0], [1, 0, 3], 1, None], "nom": [[3], [3, 3], [3, 4], "3,1"], "tosh": [[2, 0, 1, 0, 4], [2, 0, 1, 3], [2, 0, 1, 3, 6], "OASHAN"]}
+    wrong = {"guvohnoma": [0, 0, 2], "nom": [1, 3], "tosh": [2, 0, 1, 3, 5]}
     for k, it in by.items():
         assert all(ks.clean(it, v) is None for v in bad[k]), k
         assert ks.clean(it, wrong[k]) == wrong[k] and not ks.judge(it, wrong[k])[0], k
         assert ks.half(it), k
-    assert ks.xato({**next(q for q in HAMMASI if q["k"] == "soat"), "c": [0, 0]}, set())
+    assert ks.judge(by["tosh"], [2, 3, 1, 0, 4])[0] and ks.half(by["tosh"]) == {"lock": [2, 0]}     # bir xil harfning istalgani
 
 
 async def _scenario():
     from aiohttp.test_utils import TestClient, TestServer
-    from sqlalchemy import func, select
+    from sqlalchemy import delete, func, select
 
     import app.webapp_karvon as kv
     from app.config import settings
     from app.db import SessionLocal, engine, init_db
-    from app.models import Subject, TestAttempt, Topic, User
+    from app.models import FaktMavzu, Subject, TestAttempt, Topic, User
     from app.services.darsliklar import sync_catalog
     from app.web_crop import create_app
     from app.webapp import setup_webapp
 
     kv._ready = False
+    ks._baza = None
     await init_db()
     async with SessionLocal() as s:
         if not await s.scalar(select(User).where(User.telegram_id == 9201)):
             s.add(User(telegram_id=9201, full_name="Inter", registration_status="approved"))
+        await s.execute(delete(FaktMavzu).where(FaktMavzu.kitob == "7-ozb"))      # joylangan mavzular fayldagilarni almashtiradi
         await sync_catalog(s)
         await s.commit()
         sub = next(x for x in (await s.scalars(select(Subject))).all() if x.name == "7-sinf O‘zbekiston tarixi")
@@ -137,7 +141,7 @@ async def _scenario():
 @pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL yo'q")
 def test_interaktiv_seans():
     r = asyncio.run(_scenario())
-    assert r["counts"] == [7, 2, 6, 4, 0] and r["topic"]["inter"] == 6
+    assert r["counts"] == [5, 2, 6, 4, 0] and r["topic"]["inter"] == 6
     assert r["kinds"] == ["open", "open", "pick", "pick", "suhbat", "year"]
     assert r["early"] == 400 and r["no_again"] == 400 and r["skip"] == 400
     assert r["steps"] == [False, True, True, True] and r["locked"] is False      # birinchi javob o'zgarmaydi

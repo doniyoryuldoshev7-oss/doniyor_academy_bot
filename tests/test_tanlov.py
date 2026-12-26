@@ -20,12 +20,12 @@ def test_savol(n, c=0):
 
 test_savol.__test__ = False
 PICK = {"k": "pick", "t": "To'ldiring", "txt": ["a ", " b"], "sel": [["x", "y"]], "c": [1], "e": "izoh", "clue": "dalil"}
-SOAT = {"k": "soat", "t": "Qaysi asr?", "sel": ["boshi", "oxiri"], "c": [8, 0], "e": "VIII"}
+TOSH = {"k": "tosh", "t": "Toshga o'ying", "n": [3], "harf": ["O", "N", "O", "X"], "c": ["N", "O", "X"], "e": "izoh"}
 
 
 def paket(**qosh):
-    f = [{"kod": str(i), "matn": f"Fakt {i}", "t": [{"id": "BI", "i": "Izoh", "p": "3", **test_savol(f"{i}1")}, {"id": "TE", **test_savol(f"{i}2")}],
-          "q": [{"kalit": f"k{i}", "savol": PICK}, {"kalit": "birga", "savol": SOAT, "birga": ["1", "2"]}]} for i in (1, 2, 3)]
+    f = [{"kod": str(i), "matn": f"Fakt {i}", "t": [{"id": "BI", "i": "Izoh", "p": "3", **test_savol(f"{i}1")}, {"id": "TE", **test_savol(f"{i}2")}, {"id": "BI2", **test_savol(f"{i}3")}],
+          "q": [{"kalit": f"k{i}", "savol": PICK}, {"kalit": "birga", "savol": TOSH, "birga": ["1", "2"]}]} for i in (1, 2, 3)]
     return {"tur": "tanlov", "kitob": KITOB, "manba": "Darslik", "mavzular": [{"mavzu": MAVZU, "faktlar": f, "bog": [{**test_savol("bog"), "f": ["1", "3"]}], **qosh}]}
 
 
@@ -41,7 +41,7 @@ def zipla(d, **fayl):
 def test_paket_oqish():
     assert T.paket_oqish(zipla(paket()))["kitob"] == KITOB
     assert T.paket_oqish(b"zip emas") is None
-    for buz in (lambda d: d["mavzular"][0]["faktlar"][0]["t"][0].update(c=4), lambda d: d["mavzular"][0]["faktlar"][0]["t"][0].update(id="XX"),
+    for buz in (lambda d: d["mavzular"][0]["faktlar"][0]["t"][0].update(c=4), lambda d: d["mavzular"][0]["faktlar"][0]["t"][0].update(id="BI2"),
                 lambda d: d["mavzular"][0]["faktlar"][0]["t"][0].update(v=["a", "a", "b", "c"]), lambda d: d["mavzular"][0]["bog"][0].pop("s"),
                 lambda d: d["mavzular"][0]["faktlar"][0]["q"][0].update(savol={**PICK, "c": [5]}), lambda d: d.update(kitob="../x")):
         d = paket()
@@ -128,17 +128,17 @@ async def _go():
         assert (await c.get(f"/api/sr/t/mavzu/{mid}", headers=O)).status == 403
         d = await (await c.get(f"/api/sr/t/mavzu/{mid}", headers=A)).json()
         assert [f["kod"] for f in d["faktlar"]] == ["1", "2", "3"] and d["paketsiz"] == 1 and "savol" not in d["faktlar"][0]["q"][0]
-        assert d["tanlov"]["1"] == {"q": "k1", "ts": ["BI"], "oz": False, "m": "", "x": False, "ok": False}      # tavsiya belgilangan
+        assert d["tanlov"]["1"] == {"qs": ["k1"], "ts": ["BI"], "oz": False, "m": "", "x": False, "ok": False}      # tavsiya belgilangan
         assert "3 ta fakt" in (await post("t/joyla", {"mavzu": mid}, 400))["error"]
 
         async def tanla(kod, **w):
             await post("t/tanla", {"mavzu": mid, "kod": kod, "w": w})
-        await tanla("1", q="birga", ts=["BI", "TE", "yolg'on"], ok=True)
-        await tanla("2", q="birga", ts=["TE"], ok=True, oz=True, m="Shu haqda savol tuz")
-        await tanla("3", q="yoqmadi", ts=[], ok=True)                                             # test yo'q — tugallanmagan
+        await tanla("1", qs=["birga"], ts=["BI", "TE", "yolg'on"], ok=True)
+        await tanla("2", qs=["birga"], ts=["TE"], ok=True, oz=True, m="Shu haqda savol tuz")
+        await tanla("3", qs=["t:year", "t:kim"], ts=[], ok=True)                                             # test yo'q — tugallanmagan
         await post("t/tanla", {"mavzu": mid, "kod": "77", "w": {}}, 404)
         assert "1 ta fakt" in (await post("t/joyla", {"mavzu": mid}, 400))["error"]
-        await asyncio.gather(tanla("3", q="yoqmadi", ts=["BI"], ok=True), tanla("bog", v=[1], ok=True))   # bir vaqtda ikki yozuv
+        await asyncio.gather(tanla("3", qs=["t:year", "t:kim"], ts=["BI"], ok=True), tanla("bog", v=[1], ok=True))   # bir vaqtda ikki yozuv
         home = await (await c.get("/api/sr/f/home", headers=A)).json()
         assert next(m for k in home["kitoblar"] for m in k["mavzular"] if m["id"] == mid)["tanlov"] == {"jami": 3, "tanlandi": 3, "joylangan": False}
 
@@ -146,7 +146,7 @@ async def _go():
         assert (r["test"], r["qoshildi"], r["bor_edi"], r["inter"], r["olindi"]) == (5, 4, 1, 1, 0)
         assert [x["kod"] for x in r["qoldi"]] == ["2", "3"]
         q = await faol()
-        assert len(q) == 5 and await inter() == ["soat"]
+        assert len(q) == 5 and await inter() == ["tosh"]
         x = q["11-savol matni qanday?"]
         assert x.correct_answer == "11a" == getattr(x, "option_" + x.correct_option.lower()) and x.explanation == "Izoh\n📚 Manba: Darslik, 3-bet"
         async with SessionLocal() as s:
@@ -156,16 +156,16 @@ async def _go():
         assert (r["qoshildi"], r["bor_edi"], r["olindi"]) == (0, 0, 0) and len(await faol()) == 5
 
         await tanla("1", x=True, ok=True)                                                         # fakt olib tashlandi: birga interaktiv ham chiqmaydi
-        await tanla("2", q="k2", ts=["BI"], ok=True)
+        await tanla("2", qs=["k2"], ts=["BI"], ok=True)
         r = await post("t/joyla", {"mavzu": mid})
         assert (r["olindi"], r["qoshildi"]) == (2, 1)
         assert set(await faol()) == {"21-savol matni qanday?", "22-savol matni qanday?", "31-savol matni qanday?", "bog-savol matni qanday?"}   # 22 bazada oldindan bor edi
         assert await inter() == ["pick"]
-        await tanla("2", q="birga", ts=["BI"], ok=True)
+        await tanla("2", qs=["birga"], ts=["BI"], ok=True)
         r = await post("t/joyla", {"mavzu": mid})
         assert r["inter"] == 0 and "olib tashlagan" in r["qoldi"][0]["nima"] and await inter() == []
 
-        await tanla("1", q="k1", ts=["BI"], ok=True)                                              # qaytarildi: o'sha savolning o'zi tiklanadi
+        await tanla("1", qs=["k1"], ts=["BI"], ok=True)                                              # qaytarildi: o'sha savolning o'zi tiklanadi
         await post("t/joyla", {"mavzu": mid})
         assert (await faol())["11-savol matni qanday?"].id == x.id
 
@@ -176,12 +176,12 @@ async def _go():
         n = {"mavzu": mid, "kod": "1"}
         b = await post("t/namuna", {**n, "q": "birga", "a": "start"})
         assert not {"c", "e"} & set(b["savol"]) and b["savol"]["half"]
-        assert 8 not in (await post("t/namuna", {**n, "q": "birga", "a": "half"}))["v"]["cut"]
-        assert (await post("t/namuna", {**n, "q": "birga", "a": "answer", "v": [8, 0]}))["ok"] is True
-        await post("t/namuna", {**n, "q": "birga", "a": "answer", "v": [99, 0]}, 400)
+        assert (await post("t/namuna", {**n, "q": "birga", "a": "half"}))["v"]["lock"] == [1]
+        assert (await post("t/namuna", {**n, "q": "birga", "a": "answer", "v": [1, 2, 3]}))["ok"] is True      # ikki «O»dan istalgani
+        await post("t/namuna", {**n, "q": "birga", "a": "answer", "v": [1, 1, 3]}, 400)
         await post("t/namuna", {**n, "q": "k1", "a": "step", "v": 0, "step": 0}, 400)
         await post("t/namuna", {**n, "q": "k2", "a": "start"}, 404)
-        assert (await c.get("/app/qolip/soat.jpg")).status == 200 and (await c.get("/app/qolip/yoq.jpg")).status == 404
+        assert (await c.get("/app/qolip/tosh.jpg")).status == 200 and (await c.get("/app/qolip/yoq.jpg")).status == 404
     finally:
         await c.close()
         async with SessionLocal() as s:

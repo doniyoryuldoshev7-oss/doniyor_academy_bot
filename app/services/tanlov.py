@@ -7,9 +7,9 @@ uchun savollar kodga qo'shilmaydi, «📖 Faktlar» sahifasidan yuklanadi:
   {"tur": "tanlov", "kitob": "7-ozb", "manba": "...", "mavzular": [{"mavzu": 1, "faktlar": [
      {"kod": "5", "matn": fakt matni, "z": eslatma, "q": [{"kalit", "s": nega, "savol": Karvon savoli, "birga": [kodlar]}],
       "t": [{"id": "BI", "s": savol, "v": [4 variant], "c": to'g'risi (0–3), "i": izoh, "p": bet, "f": [fakt kodlari]}]}],
-     "bog": [bog'lovchi savollar, xuddi shu shaklda, "z": izoh], "tanlov": oldin qilingan tanlov (ixtiyoriy)}]}
+     "bog": [murakkab testlar (bir nechta faktni bog'laydi), xuddi shu shaklda, "z": izoh], "tanlov": oldin qilingan tanlov (ixtiyoriy)}]}
 
-Tanlov: {fakt kodi: {"q": qolip kaliti | "yoq" | "yoqmadi", "ts": [test id], "oz": o'z testi bormi, "m": o'z matni,
+Tanlov: {fakt kodi: {"qs": [qolip kaliti yoki "t:<tur>" — shu turda Claude tuzadi], "ts": [test id], "oz": o'z testi bormi, "m": o'z matni,
 "x": fakt kerak emas, "ok": tugadi}, "bog": {"v": [0/1], "ok"}}.
 
 Joylash istalgancha takrorlanadi: yangi tanlangani qo'shiladi, tanlovdan chiqqani testlardan olinadi, qolganiga tegilmaydi.
@@ -33,8 +33,13 @@ from . import karvon_savol as ks
 TUR = {"BI": ("Bilish", "Faktning o'zini so'raydi."), "TE": ("Teskari", "Javobdan savolga qarab so'raydi."),
        "SA": ("Sabab va oqibat", "Nega bo'lgan va nimaga olib kelgan."), "QO": ("Qo'llash", "Bilganini yangi vaziyatda ishlatadi."),
        "HU": ("Hukmlar", "Gapning to'g'ri yoki xatosini topadi."), "IM": ("Imtihon uslubi", "Sertifikat savollariga o'xshaydi.")}
+TID = re.compile(rf"(?:{'|'.join(TUR)})\d{{0,2}}")        # bitta turning keyingi variantlari: BI2, BI3 …
 MAX_JSON = 5 * 1024 * 1024
 MAX_MATN = 3000
+# Egasi tanlagan interaktiv turlar (2026-12-26). Boshqa turlar rad etilgan: qo'shilmaydi.
+QOLIP = {"year": "Yilni surib topish", "pick": "Matnda variant tanlash", "text": "Matnga so'z joylash", "open": "Javobni o'zi yozish",
+         "match": "Moslashtirish", "seq": "Ketma-ketlik", "multi": "Hukmlar", "place": "Xaritaga joylash", "suhbat": "Suhbat sahnasi",
+         "tosh": "Toshga o'yish", "guvohnoma": "Guvohnoma", "nom": "Xaritaga nom qo'yish"}
 
 
 # ---------------------------------------------------------------- to'plam
@@ -58,12 +63,12 @@ def paket_oqish(data: bytes) -> dict | None:
         for m in d["mavzular"]:
             int(m["mavzu"])
             for f in m["faktlar"]:
-                if not re.fullmatch(r"a?\d{1,5}", f["kod"]) or not f["t"] or any(_test_xato(t) or t["id"] not in TUR for t in f["t"]) \
+                if not re.fullmatch(r"a?\d{1,5}", f["kod"]) or not f["t"] or any(_test_xato(t) or not TID.fullmatch(t["id"]) for t in f["t"]) \
                         or len({t["id"] for t in f["t"]}) != len(f["t"]):
                     raise KeyError(f"fakt {f.get('kod')}")
                 for q in f["q"]:
                     x = ks.xato({**q["savol"], "id": 1, "mavzu": f"{d['kitob']}/{m['mavzu']}"}, ks.shahar_nomlari())
-                    if x or not re.fullmatch(r"\w{1,40}", q["kalit"]):
+                    if x or q["savol"]["k"] not in QOLIP or not re.fullmatch(r"\w{1,40}", q["kalit"]):
                         raise KeyError(f"interaktiv {q['kalit']}: {x}")
             if any(_test_xato(t) for t in m.get("bog") or []):
                 raise KeyError("bog")
@@ -96,12 +101,13 @@ def _toza_w(f: dict, w) -> dict:
     """Bitta faktning tanlovi: to'plamda yo'q narsalar tashlanadi. Tanlanmagan bo'lsa — tavsiyalar belgilangan holat."""
     w = w if isinstance(w, dict) else {}
     qk, tk = [q["kalit"] for q in f["q"]], [t["id"] for t in f["t"]]
-    q = w.get("q") if w.get("q") in (*qk, "yoq", "yoqmadi") else (qk[0] if qk else "yoq")
+    qs = w.get("qs")
+    qs = [x for x in (*qk, *(f"t:{k}" for k in QOLIP)) if x in qs] if isinstance(qs, list) else qk[:1]
     ts = w.get("ts")
     ts = [x for x in tk if x in ts] if isinstance(ts, list) else tk[:1]
     m = w["m"].strip()[:MAX_MATN] if isinstance(w.get("m"), str) else ""
     oz, x = bool(w.get("oz")), bool(w.get("x"))
-    return {"q": q, "ts": ts, "oz": oz, "m": m, "x": x, "ok": bool(w.get("ok")) and (x or bool(ts) or (oz and bool(m)))}
+    return {"qs": qs, "ts": ts, "oz": oz, "m": m, "x": x, "ok": bool(w.get("ok")) and (x or bool(ts) or (oz and bool(m)))}
 
 
 async def yukla(s, mid: int, qulf: bool = False):
@@ -118,9 +124,9 @@ async def yukla(s, mid: int, qulf: bool = False):
     out = {f["kod"]: _toza_w(f, w.get(f["kod"])) for f in p["faktlar"]}
     b = w.get("bog") if isinstance(w.get("bog"), dict) else {}
     v = b.get("v")
-    olib = {k for k, x in out.items() if x["x"]} | {k for k in bor if k not in fakt}
-    if not isinstance(v, list) or len(v) != len(p["bog"]):
-        v, b = [0 if olib & set(t.get("f") or []) else 1 for t in p["bog"]], {}
+    if not isinstance(v, list) or len(v) != len(p["bog"]):      # yangi qo'shilganlari belgilanmagan holda chiqadi
+        v = [*(v if isinstance(v, list) else []), *[0] * len(p["bog"])][:len(p["bog"])]
+        b = {}
     out["bog"] = {"v": [1 if x else 0 for x in v], "ok": bool(b.get("ok")) or not p["bog"]}
     return mv, r, p, out, fakt
 
@@ -189,13 +195,14 @@ def tanlanganlar(p: dict, w: dict) -> dict:
                 test[_kalit(kod, "oz", t)] = {**t, "f": [kod]}
             if not oz:
                 qoldi.append({"kod": kod, "nima": "O'zingiz yozgan test", "matn": x["m"]})
-        q = next((q for q in f["q"] if q["kalit"] == x["q"]), None)
-        if q and yoq & set(q.get("birga") or []):
-            qoldi.append({"kod": kod, "nima": "Interaktiv qayta tuziladi: unda siz olib tashlagan fakt ham bor", "matn": ""})
-        elif q:
-            inter[q["kalit"]] = q["savol"]
-        elif x["q"] == "yoqmadi":
-            qoldi.append({"kod": kod, "nima": "Boshqa interaktiv kerak", "matn": ""})
+        for q in f["q"]:
+            if q["kalit"] not in x["qs"]:
+                continue
+            if yoq & set(q.get("birga") or []):
+                qoldi.append({"kod": kod, "nima": f"«{QOLIP[q['savol']['k']]}» qayta tuziladi: unda siz olib tashlagan fakt ham bor", "matn": ""})
+            else:
+                inter[q["kalit"]] = q["savol"]
+        qoldi += [{"kod": kod, "nima": f"«{QOLIP[k[2:]]}» interaktivi", "matn": ""} for k in x["qs"] if k.startswith("t:")]
     for i, (t, bor) in enumerate(zip(p["bog"], w["bog"]["v"])):
         if bor:
             test[_kalit("bog", str(i), t)] = {**t, "f": t.get("f") or []}
@@ -241,7 +248,7 @@ async def joyla(s, mid: int) -> dict:
     if kam:
         raise ValueError(f"Yana {kam} ta fakt tanlanmagan.")
     if not w["bog"]["ok"]:
-        raise ValueError("Bog'lovchi savollar hali tanlanmagan.")
+        raise ValueError("Murakkab testlar bo'limi hali ko'rilmagan.")
     topic = await topic_top(s, mv.kitob, mv.mavzu)
     if topic is None:
         raise ValueError("Academy'da shu darslikning bu mavzusi topilmadi.")
@@ -309,10 +316,9 @@ async def joyla(s, mid: int) -> dict:
 
 def eksport_matni(p: dict, w: dict) -> str:
     """Claude tuzishi kerak bo'lgan qismi bilan tanlov natijasi (oddiy matn)."""
-    nom = {**{"yoq": "interaktivsiz", "yoqmadi": "boshqa interaktiv kerak"}}
     out = ["", "== TANLOV =="]
     for f in p["faktlar"]:
         x = w[f["kod"]]
         out.append(f"{f['kod']}. " + ("hali tanlanmagan" if not x["ok"] else "kerak emas" if x["x"] else
-                   f"{nom.get(x['q'], x['q'])}; test: {', '.join(x['ts']) or '-'}" + (f"\n   O'z testi: {x['m']}" if x["oz"] and x["m"] else "")))
-    return "\n".join([*out, "Bog'lovchi: " + ", ".join(str(i + 1) for i, v in enumerate(w["bog"]["v"]) if v)])
+                   f"{', '.join(x['qs']) or 'interaktivsiz'}; test: {', '.join(x['ts']) or '-'}" + (f"\n   O'z testi: {x['m']}" if x["oz"] and x["m"] else "")))
+    return "\n".join([*out, "Murakkab: " + ", ".join(str(i + 1) for i, v in enumerate(w["bog"]["v"]) if v)])
