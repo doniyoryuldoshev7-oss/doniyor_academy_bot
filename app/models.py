@@ -629,3 +629,27 @@ class FaktSavol(Base):
     tur: Mapped[str] = mapped_column(String(1), primary_key=True)  # q — A–D savol, o — yozma savol
     savol_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, index=True)
     sabab: Mapped[str] = mapped_column(Text, default="")  # fakt o'zgargani uchun saralashga qaytgan bo'lsa — nima o'zgargani
+
+
+class FaktTanlov(Base):
+    """Mavzuning tanlash to'plami (interaktiv qoliplar va test variantlari) va admin tanlovi (services/tanlov.py)."""
+    __tablename__ = "fakt_tanlovlar"
+
+    mavzu_id: Mapped[int] = mapped_column(ForeignKey("fakt_mavzular.id", ondelete="CASCADE"), primary_key=True, autoincrement=False)
+    paket: Mapped[str] = mapped_column(Text)
+    tanlov: Mapped[str] = mapped_column(Text, default="{}")      # {fakt kodi: {...}, "bog": {...}}
+    joylangan: Mapped[str] = mapped_column(Text, default="{}")   # {test kaliti: {"id": savol, "on": 1}}
+    joylangan_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class KarvonSavol(Base):
+    """Karvon testining tanlash to'plamidan joylangan interaktiv savoli. Testdagi raqami: 100000 + id (services/karvon_savol.py)."""
+    __tablename__ = "karvon_savollar"
+    __table_args__ = (UniqueConstraint("kitob", "mavzu", "kalit"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kitob: Mapped[str] = mapped_column(String(30))
+    mavzu: Mapped[int] = mapped_column(Integer)
+    kalit: Mapped[str] = mapped_column(String(60))
+    data: Mapped[str] = mapped_column(Text)
+    faol: Mapped[bool] = mapped_column(Boolean, default=True)

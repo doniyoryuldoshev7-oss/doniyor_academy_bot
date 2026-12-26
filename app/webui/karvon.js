@@ -296,7 +296,7 @@
       `<div class="top"><span>${i + 1} / ${n}. ${q.k === "multi" && isTF(q) ? "To'g'ri yoki noto'g'ri" : KIND[q.k]}</span><span class="act">${!C.done && rest > 1 ? `<button id="skip">Keyinroq</button>` : ""}<button id="end">Tugatish</button></span></div>` +
       (q.t ? `<h2>${esc(q.t)}</h2>` : "") + (q.img ? `<img class="qi" id="qi" alt="Savol rasmi">` : "") + body(q) + `<div id="say" aria-live="polite">${sayHTML(q, msg)}</div>` +
       (help ? `<div class="help"><button id="h1" ${q.half && left.half && !h.half ? "" : "disabled"}>50/50 (${left.half})<small>${HALF[q.k]}</small></button><button id="h2" ${q.clue && left.clue && !h.clue ? "" : "disabled"}>Dalil (${left.clue})<small>${q.clue || h.clue ? "yo'l ko'rsatadi" : "bu savolda yo'q"}</small></button><button id="h3" ${left.again && !h.again ? "" : "disabled"}>Yana imkon (${left.again})<small>${h.again === "on" ? "yoqildi" : h.again ? "ishlatildi" : "xato kechiriladi"}</small></button></div>` : "") + `<div class="bot">` +
-      (C.done ? `<button class="main" id="next">${rest ? "Karvon yo'lga!" : "Manzilga yetdik: natija"}</button>` :
+      (C.done ? `<button class="main" id="next">${rest ? "Karvon yo'lga!" : (DEMO && DEMO.oxiri) || "Manzilga yetdik: natija"}</button>` :
         `<div class="go"><button id="sure" aria-pressed="${C.sure}">Aniq bilaman<small>topsa +50, xato −50</small></button><button class="main" id="ck" ${ready(q) ? "" : "disabled"}>${exam ? "Javobni topshirish" : "Tekshirish"}</button></div>`) + "</div>";
     $("q").scrollTop = keep; bind(q);
     if (q.img && !DEMO) image(q.id);
@@ -514,7 +514,7 @@
 
   /* ---------- boshlash: ?n=<kod> — botdagi yoki Mini App'dagi tugmadan ---------- */
   (async function () {
-    if (DEMO) { shell(); ME = await api("/api/kv/me"); return DEMO.intro((t) => setup(t, home), (name) => view(name, "", "", "", 3)); }
+    if (DEMO) { shell(); ME = await api("/api/kv/me"); return DEMO.intro((t) => setup(t, home), (name) => view(name, "", "", "", 3), begin); }
     const p = new URLSearchParams(location.search), n = p.get("n"), t = +p.get("t");
     if (n || t) history.replaceState(null, "", location.pathname);
     if (n) await code(n);

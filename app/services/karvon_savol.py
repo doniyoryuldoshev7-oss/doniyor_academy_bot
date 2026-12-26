@@ -67,10 +67,15 @@ def norm(s) -> str:
 
 
 @lru_cache(maxsize=1)
+def shahar_nomlari() -> frozenset[str]:
+    raw = json.loads((PAPKA.parent / "xarita" / "tarix.json").read_bytes())
+    return frozenset(norm(d["name"]) for d in raw["dots"])
+
+
+@lru_cache(maxsize=1)
 def hammasi() -> dict[str, list[dict]]:
     """{kitob: [savol]}"""
-    raw = json.loads((PAPKA.parent / "xarita" / "tarix.json").read_bytes())
-    shaharlar = {norm(d["name"]) for d in raw["dots"]}
+    shaharlar = shahar_nomlari()
     out: dict[str, list[dict]] = {}
     seen: set[int] = set()
     for f in sorted(PAPKA.glob("*.json")):
@@ -90,6 +95,30 @@ def hammasi() -> dict[str, list[dict]]:
     return out
 
 
+# Tanlash bosqichida (services/tanlov.py) joylangan savollar: {(kitob, mavzu): [savol]}. Mavzu shu yerda bo'lsa,
+# uning fayldagi savollari o'rniga shular chiqadi.
+BAZA_ID = 100000
+_baza: dict[tuple[str, int], list[dict]] | None = None
+
+
+async def bazani_oqi(s, majburiy: bool = False) -> None:
+    global _baza
+    if _baza is not None and not majburiy:
+        return
+    from sqlalchemy import select
+
+    from ..models import FaktMavzu, FaktTanlov, KarvonSavol
+
+    out: dict[tuple[str, int], list[dict]] = {
+        (k, m): [] for k, m in (await s.execute(
+            select(FaktMavzu.kitob, FaktMavzu.mavzu).join(FaktTanlov, FaktTanlov.mavzu_id == FaktMavzu.id)
+            .where(FaktTanlov.joylangan_at.is_not(None)))).all()}
+    for r in (await s.scalars(select(KarvonSavol).where(KarvonSavol.faol.is_(True)).order_by(KarvonSavol.id))).all():
+        if (r.kitob, r.mavzu) in out:
+            out[r.kitob, r.mavzu].append({**json.loads(r.data), "id": BAZA_ID + r.id, "mavzu": f"{r.kitob}/{r.mavzu}"})
+    _baza = out
+
+
 def mavzu_savollari(fan: str, mavzu: str) -> list[dict]:
     """Bankdagi fan va mavzu nomiga mos interaktiv savollar (katalogdagi kitob va mavzu raqami bo'yicha)."""
     from ..tartib import topic_key
@@ -97,7 +126,9 @@ def mavzu_savollari(fan: str, mavzu: str) -> list[dict]:
     from .darsliklar import norm as nom
 
     kitob = next((b["key"] for b in books() if nom(b["subject"]) == nom(fan)), None)
-    rows = hammasi().get(kitob or "")
+    baza = {m: qs for (k, m), qs in (_baza or {}).items() if k == kitob}
+    rows = [q for q in hammasi().get(kitob or "", []) if int(q["mavzu"].split("/")[1]) not in baza]
+    rows += [q for qs in baza.values() for q in qs]
     if not rows:
         return []
     r = topic_key(mavzu, fan)

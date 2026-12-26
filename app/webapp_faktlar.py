@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from .db import SessionLocal
 from .models import Fakt, FaktMavzu, FaktSavol
 from .services import faktlar as F
+from .services import tanlov as T
 
 
 def _helpers():
@@ -58,11 +59,12 @@ async def api_home(request):
         rows = (await s.execute(
             select(FaktMavzu, func.count(Fakt.id), func.count(Fakt.id).filter(Fakt.baho == ""))
             .outerjoin(Fakt, Fakt.mavzu_id == FaktMavzu.id).group_by(FaktMavzu.id))).all()
+        tanlov = await T.qisqa(s)
     rows.sort(key=lambda r: (int(r[0].kitob.split("-")[0]) if r[0].kitob.split("-")[0].isdigit() else 99, r[0].kitob, r[0].mavzu))
     kitoblar: dict[str, dict] = {}
     for mv, jami, qoldi in rows:
         k = kitoblar.setdefault(mv.kitob, {"nom": mv.kitob_nom, "mavzular": []})
-        k["mavzular"].append({"id": mv.id, "nom": mv.nom, "jami": jami, "qoldi": qoldi})
+        k["mavzular"].append({"id": mv.id, "nom": mv.nom, "jami": jami, "qoldi": qoldi, "tanlov": tanlov.get(mv.id)})
     return web.json_response({"kitoblar": list(kitoblar.values()), "qoldi": sum(r[2] for r in rows)})
 
 
@@ -168,16 +170,19 @@ async def api_ochir(request):
 
 
 async def api_yukla(request):
-    """Fakt to'plami (ZIP): so'rov tanasi — faylning o'zi."""
+    """Fakt to'plami va/yoki tanlash to'plami (ZIP): so'rov tanasi — faylning o'zi."""
     _err, _ = _helpers()
     await _admin(request)
     data = await request.read()
     try:
-        d, betlar = await asyncio.to_thread(F.toplam_oqish, data)
+        tanlov = await asyncio.to_thread(T.paket_oqish, data)
+        fakt = await asyncio.to_thread(F.toplam_oqish, data) if tanlov is None or F.fakt_bor(data) else None
+        async with SessionLocal() as s:
+            out = await F.toplam_saqlash(s, *fakt) if fakt else {"yangi": 0, "yangilandi": 0, "qayta": 0, "mavzular": 0}
+            out["tanlov"] = await T.paket_saqlash(s, tanlov) if tanlov else 0
     except ValueError as exc:
         return _err(str(exc))
-    async with SessionLocal() as s:
-        return web.json_response(await F.toplam_saqlash(s, d, betlar))
+    return web.json_response(out)
 
 
 async def api_bet(request):
@@ -203,6 +208,9 @@ async def api_eksport(request):
             return _err("Mavzu topilmadi.", 404)
         rows = await _faktlar(s, mv.id)
         matn = F.eksport_matni(mv, rows)
+        t = await T.yukla(s, mv.id)
+        if t:
+            matn += T.eksport_matni(t[2], t[3])
     try:
         async with _Bot() as bot:
             await bot.send_document(
