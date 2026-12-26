@@ -14,6 +14,8 @@
   const drafts = new Map(); /* fakt id → {matn, izoh}: saqlanmagan yozuv boshqa faktga o'tganda yo'qolmaydi */
   let busy = false;
   let zoom = false;
+  let uyga = null; /* mavzular ro'yxatidan orqaga qaytish joyi */
+  let tanlov = null; /* ochilgan mavzuda qolip va test tanlash holati (bo'lsa) */
 
   const st = document.createElement("style");
   st.textContent = `
@@ -57,6 +59,7 @@
   /* ---------- darsliklar va mavzular ---------- */
   async function home(back) {
     const { S, row } = K();
+    uyga = back;
     wait();
     let d;
     try { d = await api("/api/sr/f/home"); } catch (e) { toast(e.message); return back(); }
@@ -66,7 +69,8 @@
       el("div", { class: "hint" }, "Claude bergan ZIP faylni quyidagi tugma bilan yuklang.")));
     for (const k of d.kitoblar) {
       nodes.push(el("h2", { style: "margin:18px 0 4px" }, k.nom));
-      for (const m of k.mavzular) nodes.push(row(m.nom, m.qoldi ? `${m.qoldi} ta fakt ko'rilmagan · jami ${m.jami}` : `✅ Hammasi ko'rildi · jami ${m.jami}`, () => mavzu(m.id, again)));
+      for (const m of k.mavzular) nodes.push(row(m.nom, (m.qoldi ? `${m.qoldi} ta fakt ko'rilmagan · jami ${m.jami}` : `✅ Hammasi ko'rildi · jami ${m.jami}`) +
+        (!m.tanlov ? "" : m.tanlov.joylangan ? " · 🧩 Academy'ga joylangan" : ` · 🧩 qolip va test: ${m.tanlov.tanlandi} / ${m.tanlov.jami}`), () => mavzu(m.id, again, m.tanlov)));
     }
     const inp = el("input", { type: "file", accept: ".zip,application/zip", style: "display:none", onchange: () => inp.files[0] && yukla(inp.files[0], again) });
     nodes.push(inp, el("div", { style: "margin-top:16px" }, K().btn("alt small", "📥 Fakt faylini yuklash (ZIP)", () => inp.click())));
@@ -81,13 +85,15 @@
       const r = await api("/api/sr/f/yukla", { method: "POST", body: file, headers: {
         "X-Init-Data": (tg && tg.initData) || "", "X-Sr-Token": window.SR_TOKEN || "", "Content-Type": "application/zip" } });
       K().ok();
-      toast(`✅ ${r.yangi} ta yangi fakt` + (r.yangilandi ? `, ${r.yangilandi} tasi yangilandi` : "") + (r.qayta ? `, ${r.qayta} tasi tuzatildi, qayta ko'ring` : ""));
+      if (r.tanlov) toast(`🧩 ${r.tanlov} ta mavzuga qolip va testlar yuklandi. Mavzuni oching.`);
+      else toast(`✅ ${r.yangi} ta yangi fakt` + (r.yangilandi ? `, ${r.yangilandi} tasi yangilandi` : "") + (r.qayta ? `, ${r.qayta} tasi tuzatildi, qayta ko'ring` : ""));
     } catch (e) { toast(e.message); }
     busy = false;
     again();
   }
 
-  async function mavzu(id, back) {
+  async function mavzu(id, back, t) {
+    tanlov = t;
     wait();
     let d;
     try { d = await api("/api/sr/f/mavzu/" + id); } catch (e) { toast(e.message); return back(); }
@@ -105,8 +111,9 @@
       el("div", { class: "glass" },
         el("div", {}, `✅ Qoldi: ${n.q} ta`), el("div", {}, `✏️ Siz tuzatdingiz: ${n.t} ta`),
         n.k ? el("div", {}, `⏳ Claude tuzatadi: ${n.k} ta`) : null, el("div", {}, `🗑 Olib tashlandi: ${n.o} ta`),
-        el("div", { class: "hint", style: "margin-top:8px" }, "Endi natijani Claude'ga bering: quyidagi tugma ro'yxatni botga fayl qilib yuboradi, uni suhbatga tashlaysiz.")),
-      eksportBtn(d), btn("alt", "Faktlarni yana ko'rish", () => korsat(d, d.faktlar[0].id, back)), btn("alt", "Orqaga", back));
+        tanlov && OQ.tanlov ? null : el("div", { class: "hint", style: "margin-top:8px" }, "Endi natijani Claude'ga bering: quyidagi tugma ro'yxatni botga fayl qilib yuboradi, uni suhbatga tashlaysiz.")),
+      tanlov && OQ.tanlov ? btn("", `🧩 Interaktiv va test tanlash (${tanlov.tanlandi} / ${tanlov.jami})`, () => OQ.tanlov(d.id, () => home(uyga))) : null,
+      eksportBtn(d, tanlov ? "alt" : ""), btn("alt", "Faktlarni yana ko'rish", () => korsat(d, d.faktlar[0].id, back)), btn("alt", "Orqaga", back));
   }
   const eksportBtn = (d, cls) => K().btn(cls || "", "📤 Natijani botga yuborish", async () => {
     if (busy) return; busy = true;

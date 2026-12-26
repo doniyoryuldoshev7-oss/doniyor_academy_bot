@@ -49,23 +49,40 @@ def test_xato_savol_tushib_qoladi():
     assert ks.xato({**good, "c": [2]}, set()) and ks.xato({**good, "txt": ["a"]}, set()) and ks.xato({**good, "k": "yangi"}, set())
 
 
+def test_yangi_turlar():
+    tosh = {"id": 9, "mavzu": "7-ozb/1", "manba": "m", "k": "tosh", "t": "?", "n": [2, 3], "harf": ["A", "SH", "O‘", "A", "N", "K"], "c": ["O‘", "A", "SH", "A", "N"]}
+    assert ks.xato(tosh, set()) is None
+    assert ks.xato({**tosh, "n": [2, 2]}, set()) and ks.xato({**tosh, "c": ["O‘", "O‘", "SH", "A", "N"]}, set())
+    by = {q["k"]: ks.build(q) for q in [*HAMMASI, tosh] if q["k"] in ("guvohnoma", "nom", "tosh")}
+    assert len(by) == 3
+    bad = {"guvohnoma": [[1, 0], [1, 0, 3], 1, None], "nom": [[3], [3, 3], [3, 4], "3,1"], "tosh": [[2, 0, 1, 0, 4], [2, 0, 1, 3], [2, 0, 1, 3, 6], "OASHAN"]}
+    wrong = {"guvohnoma": [0, 0, 2], "nom": [1, 3], "tosh": [2, 0, 1, 3, 5]}
+    for k, it in by.items():
+        assert all(ks.clean(it, v) is None for v in bad[k]), k
+        assert ks.clean(it, wrong[k]) == wrong[k] and not ks.judge(it, wrong[k])[0], k
+        assert ks.half(it), k
+    assert ks.judge(by["tosh"], [2, 3, 1, 0, 4])[0] and ks.half(by["tosh"]) == {"lock": [2, 0]}     # bir xil harfning istalgani
+
+
 async def _scenario():
     from aiohttp.test_utils import TestClient, TestServer
-    from sqlalchemy import func, select
+    from sqlalchemy import delete, func, select
 
     import app.webapp_karvon as kv
     from app.config import settings
     from app.db import SessionLocal, engine, init_db
-    from app.models import Subject, TestAttempt, Topic, User
+    from app.models import FaktMavzu, Subject, TestAttempt, Topic, User
     from app.services.darsliklar import sync_catalog
     from app.web_crop import create_app
     from app.webapp import setup_webapp
 
     kv._ready = False
+    ks._baza = None
     await init_db()
     async with SessionLocal() as s:
         if not await s.scalar(select(User).where(User.telegram_id == 9201)):
             s.add(User(telegram_id=9201, full_name="Inter", registration_status="approved"))
+        await s.execute(delete(FaktMavzu).where(FaktMavzu.kitob == "7-ozb"))      # joylangan mavzular fayldagilarni almashtiradi
         await sync_catalog(s)
         await s.commit()
         sub = next(x for x in (await s.scalars(select(Subject))).all() if x.name == "7-sinf O‘zbekiston tarixi")
@@ -124,7 +141,7 @@ async def _scenario():
 @pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL yo'q")
 def test_interaktiv_seans():
     r = asyncio.run(_scenario())
-    assert r["counts"] == [2, 2, 6, 4, 0] and r["topic"]["inter"] == 6
+    assert r["counts"] == [5, 2, 6, 4, 0] and r["topic"]["inter"] == 6
     assert r["kinds"] == ["open", "open", "pick", "pick", "suhbat", "year"]
     assert r["early"] == 400 and r["no_again"] == 400 and r["skip"] == 400
     assert r["steps"] == [False, True, True, True] and r["locked"] is False      # birinchi javob o'zgarmaydi

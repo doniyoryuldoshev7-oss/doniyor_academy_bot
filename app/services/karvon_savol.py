@@ -4,8 +4,10 @@ Joylashuvi: app/services/karvon_savol.py, savollar: app/assets/karvon/*.json (bi
 Savol raqami (`id`) hech qachon o'zgarmaydi va qayta ishlatilmaydi: o'quvchining javoblari shu raqam bilan saqlanadi.
 Seansda va API'da u manfiy (−id), shuning uchun bankdagi A–D savollar raqami bilan aralashmaydi.
 
-Turlari (k): year, open, pick, text, place, suhbat, seq, match, multi. Umumiy maydonlar: t — savol, c — javob,
-clue — dalil, e — izoh, p — bet, mavzu — «7-ozb/3». Faylda xato savol bo'lsa, faqat o'sha savol tushib qoladi.
+Turlari (k): year, open, pick, text, place, suhbat, seq, match, multi, guvohnoma, nom (xaritadagi
+hududga nom qo'yish), tosh (so'zni harflab o'yish: n — so'zlar uzunligi, harf — harflar, c — to'g'ri harflar). Umumiy maydonlar: t — savol, c — javob,
+clue — dalil, e — izoh, p — bet, mavzu — «7-ozb/3». O'chirilgan raqamlar: 70002.
+Faylda xato savol bo'lsa, faqat o'sha savol tushib qoladi.
 """
 from __future__ import annotations
 
@@ -13,13 +15,14 @@ import json
 import logging
 import random
 import re
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
 log = logging.getLogger(__name__)
 PAPKA = Path(__file__).resolve().parent.parent / "assets" / "karvon"
 YEAR_FARQ = 10
-_PUBLIC = ("t", "items", "right", "txt", "bank", "sel", "f", "lo", "hi", "short", "dots", "n")
+_PUBLIC = ("t", "items", "right", "txt", "bank", "sel", "f", "lo", "hi", "short", "dots", "n", "harf", "pic", "pts", "yozuv")
 
 
 def _ints(v, n: int | None = None, top: int | None = None) -> bool:
@@ -46,6 +49,12 @@ def xato(q: dict, shaharlar) -> str | None:
             and all(x < len(s["o"]) for x, s in zip(c, q["steps"])) and all(s["y"] and s["x"] for s in q["steps"][1:]),
             "seq": lambda: sorted(c) == list(range(len(q["items"]))) and len(c) > 2,
             "match": lambda: _ints(c, len(q["items"]), len(q["right"])) and len(set(c)) == len(c),
+            "guvohnoma": lambda: len(q["f"]) == len(q["sel"]) and q["pic"]
+            and _ints(c, len(q["sel"])) and all(x < len(s) for x, s in zip(c, q["sel"])),
+            "tosh": lambda: _ints(q["n"]) and all(q["n"]) and sum(q["n"]) == len(c) > 2 and all(isinstance(x, str) and x for x in q["harf"])
+            and not Counter(c) - Counter(q["harf"]),
+            "nom": lambda: _ints(c, len(q["pts"]), len(q["items"])) and len(set(c)) == len(c)
+            and all(len(p) == 2 and 0 <= p[0] <= 1000 and 0 <= p[1] <= 634 for p in q["pts"]),
             "multi": lambda: _ints(c, None, len(q["items"])) and c == sorted(set(c)) and c,
         }[k]()
     except (KeyError, TypeError, IndexError) as e:
@@ -59,10 +68,15 @@ def norm(s) -> str:
 
 
 @lru_cache(maxsize=1)
+def shahar_nomlari() -> frozenset[str]:
+    raw = json.loads((PAPKA.parent / "xarita" / "tarix.json").read_bytes())
+    return frozenset(norm(d["name"]) for d in raw["dots"])
+
+
+@lru_cache(maxsize=1)
 def hammasi() -> dict[str, list[dict]]:
     """{kitob: [savol]}"""
-    raw = json.loads((PAPKA.parent / "xarita" / "tarix.json").read_bytes())
-    shaharlar = {norm(d["name"]) for d in raw["dots"]}
+    shaharlar = shahar_nomlari()
     out: dict[str, list[dict]] = {}
     seen: set[int] = set()
     for f in sorted(PAPKA.glob("*.json")):
@@ -82,6 +96,30 @@ def hammasi() -> dict[str, list[dict]]:
     return out
 
 
+# Tanlash bosqichida (services/tanlov.py) joylangan savollar: {(kitob, mavzu): [savol]}. Mavzu shu yerda bo'lsa,
+# uning fayldagi savollari o'rniga shular chiqadi.
+BAZA_ID = 100000
+_baza: dict[tuple[str, int], list[dict]] | None = None
+
+
+async def bazani_oqi(s, majburiy: bool = False) -> None:
+    global _baza
+    if _baza is not None and not majburiy:
+        return
+    from sqlalchemy import select
+
+    from ..models import FaktMavzu, FaktTanlov, KarvonSavol
+
+    out: dict[tuple[str, int], list[dict]] = {
+        (k, m): [] for k, m in (await s.execute(
+            select(FaktMavzu.kitob, FaktMavzu.mavzu).join(FaktTanlov, FaktTanlov.mavzu_id == FaktMavzu.id)
+            .where(FaktTanlov.joylangan_at.is_not(None)))).all()}
+    for r in (await s.scalars(select(KarvonSavol).where(KarvonSavol.faol.is_(True)).order_by(KarvonSavol.id))).all():
+        if (r.kitob, r.mavzu) in out:
+            out[r.kitob, r.mavzu].append({**json.loads(r.data), "id": BAZA_ID + r.id, "mavzu": f"{r.kitob}/{r.mavzu}"})
+    _baza = out
+
+
 def mavzu_savollari(fan: str, mavzu: str) -> list[dict]:
     """Bankdagi fan va mavzu nomiga mos interaktiv savollar (katalogdagi kitob va mavzu raqami bo'yicha)."""
     from ..tartib import topic_key
@@ -89,7 +127,9 @@ def mavzu_savollari(fan: str, mavzu: str) -> list[dict]:
     from .darsliklar import norm as nom
 
     kitob = next((b["key"] for b in books() if nom(b["subject"]) == nom(fan)), None)
-    rows = hammasi().get(kitob or "")
+    baza = {m: qs for (k, m), qs in (_baza or {}).items() if k == kitob}
+    rows = [q for q in hammasi().get(kitob or "", []) if int(q["mavzu"].split("/")[1]) not in baza]
+    rows += [q for qs in baza.values() for q in qs]
     if not rows:
         return []
     r = topic_key(mavzu, fan)
@@ -136,14 +176,14 @@ def clean(it: dict, value):
     if k == "open":
         good = isinstance(value, list) and len(value) == len(q["f"]) and all(isinstance(x, str) and x.strip() for x in value)
         return [x.strip()[:100] for x in value] if good else None
-    if k == "pick":
+    if k in ("pick", "guvohnoma"):
         return value if _ints(value, len(q["sel"])) and all(x < len(s) for x, s in zip(value, q["sel"])) else None
     if k == "multi":
         return sorted(value) if value and _ints(value, None, len(q["items"])) and len(set(value)) == len(value) else None
     if k == "suhbat":
         return value if _ints(value, q["n"]) else None
     n, top = {"text": lambda: (len(q["txt"]) - 1, len(q["bank"])), "place": lambda: (len(q["items"]), len(q["dots"])),
-              "seq": lambda: (len(q["items"]),) * 2, "match": lambda: (len(q["items"]), len(q["right"]))}[k]()
+              "nom": lambda: (len(q["pts"]), len(q["items"])), "seq": lambda: (len(q["items"]),) * 2, "tosh": lambda: (sum(q["n"]), len(q["harf"])), "match": lambda: (len(q["items"]), len(q["right"]))}[k]()
     return value if _ints(value, n, top) and len(set(value)) == n else None
 
 
@@ -157,6 +197,8 @@ def judge(it: dict, v) -> tuple[bool, list[bool] | None]:
         return all(each), each
     if k == "suhbat":
         return sum(x == y for x, y in zip(v, c)) >= it["s"]["need"], None
+    if k == "tosh":
+        return [it["v"]["harf"][x] for x in v] == c, None
     return v == c, None
 
 
@@ -169,6 +211,13 @@ def half(it: dict, rnd=random) -> dict | None:
         w = max(40, (q["hi"] - q["lo"]) // 4)
         lo = max(q["lo"], c - rnd.randint(w // 5, w - w // 5))
         return {"range": [lo, min(q["hi"], lo + w)]}
+    if k == "tosh":
+        qoldi, lock = list(enumerate(q["harf"])), []
+        for h in c[: len(c) // 2]:
+            x = next(x for x in qoldi if x[1] == h)
+            qoldi.remove(x)
+            lock.append(x[0])
+        return {"lock": lock}
     if k == "multi":
         wrong = [i for i in range(len(q["items"])) if i not in c]
         return {"cut": sorted(rnd.sample(wrong, (len(wrong) + 1) // 2))} if wrong else None

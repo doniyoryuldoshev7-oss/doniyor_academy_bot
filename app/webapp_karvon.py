@@ -400,6 +400,7 @@ async def api_kv_topic(request):
         topic = await s.get(Topic, tid)
         n = int(await s.scalar(select(func.count(Question.id)).where(Question.topic_id == tid, *_closed())) or 0)
         sub = await s.get(Subject, topic.subject_id) if topic else None
+        await ks.bazani_oqi(s)
     inter = len(ks.mavzu_savollari(sub.name, topic.name)) if sub else 0
     if topic is None or not (n or inter):
         return _err("Bu mavzuda hozircha test yo'q.", 404)
@@ -414,6 +415,8 @@ async def api_kv_topics(request):
     if r.status != 200:
         return r
     d = json.loads(r.text)
+    async with SessionLocal() as s:
+        await ks.bazani_oqi(s)
     for t in d["topics"]:
         t["inter"] = len(ks.mavzu_savollari(d["subject"]["name"], t["name"]))
     return web.json_response(d)
@@ -423,6 +426,7 @@ async def _inter_items(user_id: int, tid: int, topic, size, retry) -> list[dict]
     """Avval ishlanmaganlari, keyin xato qilinganlari, oxirida topilganlari. retry — shu natijadagi xatolar."""
     async with SessionLocal() as s:
         sub = await s.get(Subject, topic.subject_id)
+        await ks.bazani_oqi(s)
     rows = ks.mavzu_savollari(sub.name, topic.name) if sub else []
     await _ensure()
     async with engine.connect() as conn:

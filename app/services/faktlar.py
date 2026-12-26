@@ -105,6 +105,11 @@ def toplam_oqish(data: bytes) -> tuple[dict, dict[int, bytes]]:
     return d, betlar
 
 
+def fakt_bor(data: bytes) -> bool:
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return "fakt.json" in z.namelist()
+
+
 async def toplam_saqlash(s, d: dict, betlar: dict[int, bytes]) -> dict:
     """Bazaga yozadi. Qo'yilgan baholar saqlanadi. Faqat «tuzatilsin» deb izoh yozilgan (matni tuzatilmagan) faktning
     yangi matni kelsa, u yana ko'rilmagan bo'ladi. → {yangi, yangilandi, qayta, mavzular}"""
